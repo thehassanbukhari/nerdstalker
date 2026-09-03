@@ -16,3 +16,7 @@ class RateLimitError(NerdStalkerError):
 class GitHubAPIError(NerdStalkerError):
     """Raised for any other non-200 response from the API."""
     pass
+    
+class EmptyRepositoryError(NerdStalkerError):
+    """Raised when a repo exists but has no commits yet."""
+    pass

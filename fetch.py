@@ -1,6 +1,6 @@
 import requests
 from config import API_BASE_URL, GITHUB_TOKEN, USER_AGENT, REQUEST_TIMEOUT_SECONDS, MAX_REPOS_PER_USER
-from exceptions import UserNotFoundError, RateLimitError, GitHubAPIError
+from exceptions import UserNotFoundError, RateLimitError, GitHubAPIError, EmptyRepositoryError
 
 
 _last_response = None
@@ -24,6 +24,9 @@ def _get(url, params=None):
 
     if response.status_code == 404:
         raise UserNotFoundError(f"Not found: {url}")
+
+    if response.status_code == 409:
+        raise EmptyRepositoryError(f"Repository is empty: {url}")
 
     if response.status_code == 403 and response.headers.get("X-RateLimit-Remaining") == "0":
         raise RateLimitError(
@@ -86,10 +89,14 @@ def get_commit_dates(username, repo_name):
     dates = []
     page = 1
     while True:
-        resp = _get(
-            f"{API_BASE_URL}/repos/{username}/{repo_name}/commits",
-            params={"per_page": 100, "page": page},
-        )
+        try:
+            resp = _get(
+                f"{API_BASE_URL}/repos/{username}/{repo_name}/commits",
+                params={"per_page": 100, "page": page},
+            )
+        except EmptyRepositoryError:
+            return []
+
         batch = resp.json()
         if not batch:
             break
