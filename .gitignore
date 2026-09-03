@@ -20,3 +20,4 @@ output/
 # Editor
 .vscode/
 .idea/
+.pytest_cache/

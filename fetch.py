@@ -1,0 +1,102 @@
+import requests
+from config import API_BASE_URL, GITHUB_TOKEN, USER_AGENT, REQUEST_TIMEOUT_SECONDS, MAX_REPOS_PER_USER
+from exceptions import UserNotFoundError, RateLimitError, GitHubAPIError
+
+
+_last_response = None
+
+
+def _headers():
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": USER_AGENT,
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+    return headers
+
+
+def _get(url, params=None):
+    global _last_response
+    response = requests.get(url, headers=_headers(), params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+    _last_response = response
+
+    if response.status_code == 404:
+        raise UserNotFoundError(f"Not found: {url}")
+
+    if response.status_code == 403 and response.headers.get("X-RateLimit-Remaining") == "0":
+        raise RateLimitError(
+            "GitHub rate limit hit. Set GITHUB_TOKEN env var for a higher limit, or wait an hour."
+        )
+
+    if response.status_code != 200:
+        raise GitHubAPIError(f"GitHub API returned {response.status_code} for {url}")
+
+    return response
+
+
+def get_rate_limit_remaining():
+    if _last_response is None:
+        return None
+    return _last_response.headers.get("X-RateLimit-Remaining")
+
+
+def get_user(username):
+    resp = _get(f"{API_BASE_URL}/users/{username}")
+    data = resp.json()
+    return {
+        "username": data["login"],
+        "name": data.get("name") or data["login"],
+        "avatar_url": data["avatar_url"],
+        "joined_at": data["created_at"],
+        "public_repos": data["public_repos"],
+    }
+
+
+def get_repos(username):
+    repos = []
+    page = 1
+    while len(repos) < MAX_REPOS_PER_USER:
+        resp = _get(
+            f"{API_BASE_URL}/users/{username}/repos",
+            params={"per_page": 100, "page": page, "sort": "updated"},
+        )
+        batch = resp.json()
+        if not batch:
+            break
+        for r in batch:
+            if r.get("fork"):
+                continue  # skip forks, we only care about original work
+            repos.append({
+                "id": r["id"],
+                "name": r["name"],
+                "stars": r["stargazers_count"],
+            })
+        page += 1
+    return repos[:MAX_REPOS_PER_USER]
+
+
+def get_languages(username, repo_name):
+    resp = _get(f"{API_BASE_URL}/repos/{username}/{repo_name}/languages")
+    return resp.json()  # already in the {"Python": 4213, ...} shape we decided on
+
+
+def get_commit_dates(username, repo_name):
+    dates = []
+    page = 1
+    while True:
+        resp = _get(
+            f"{API_BASE_URL}/repos/{username}/{repo_name}/commits",
+            params={"per_page": 100, "page": page},
+        )
+        batch = resp.json()
+        if not batch:
+            break
+        for commit in batch:
+            commit_date = commit["commit"]["author"]["date"][:10]  # trim to YYYY-MM-DD
+            dates.append(commit_date)
+        page += 1
+        if page > 5:  # cap at 500 commits per repo, enough for a chart, avoids runaway loops on huge repos
+            break
+    return dates

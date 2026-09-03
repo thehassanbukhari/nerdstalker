@@ -1,0 +1,207 @@
+from config import DB_PATH
+import sqlite3
+from datetime import datetime, timedelta
+
+
+def get_connection():
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db():
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS Users (
+            username TEXT PRIMARY KEY,
+            name TEXT,
+            avatar_url TEXT,
+            joined_at TEXT,
+            public_repos INTEGER,
+            fetched_at TEXT
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS Repos (
+            id INTEGER PRIMARY KEY,
+            username TEXT,
+            repo_name TEXT,
+            stars INTEGER,
+            fetched_at TEXT,
+            FOREIGN KEY (username) REFERENCES Users(username)
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS Languages (
+            repo_id INTEGER,
+            language TEXT,
+            bytes INTEGER,
+            FOREIGN KEY (repo_id) REFERENCES Repos(id)
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS Commits (
+            repo_id INTEGER,
+            commit_date TEXT,
+            FOREIGN KEY (repo_id) REFERENCES Repos(id)
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+def is_stale(username, max_age_hours=24):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT fetched_at FROM Users WHERE username = ?", (username,))
+    row = cur.fetchone()
+    conn.close()
+
+    if row is None:
+        return True
+
+    fetched_at = datetime.fromisoformat(row[0])
+    return datetime.now() - fetched_at > timedelta(hours=max_age_hours)
+
+
+def upsert_user(username, name, avatar_url, joined_at, public_repos):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO Users (username, name, avatar_url, joined_at, public_repos, fetched_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(username) DO UPDATE SET
+            name=excluded.name,
+            avatar_url=excluded.avatar_url,
+            joined_at=excluded.joined_at,
+            public_repos=excluded.public_repos,
+            fetched_at=excluded.fetched_at
+    """, (username, name, avatar_url, joined_at, public_repos, datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def clear_user_data(username):
+    """Wipe old repos/languages/commits for a user before inserting fresh data."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        DELETE FROM Languages WHERE repo_id IN
+        (SELECT id FROM Repos WHERE username = ?)
+    """, (username,))
+    cur.execute("""
+        DELETE FROM Commits WHERE repo_id IN
+        (SELECT id FROM Repos WHERE username = ?)
+    """, (username,))
+    cur.execute("DELETE FROM Repos WHERE username = ?", (username,))
+    conn.commit()
+    conn.close()
+
+
+def insert_repo(repo_id, username, repo_name, stars):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT OR REPLACE INTO Repos (id, username, repo_name, stars, fetched_at)
+        VALUES (?, ?, ?, ?, ?)
+    """, (repo_id, username, repo_name, stars, datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def insert_languages(repo_id, languages_dict):
+    conn = get_connection()
+    cur = conn.cursor()
+    for lang, byte_count in languages_dict.items():
+        cur.execute("""
+            INSERT INTO Languages (repo_id, language, bytes)
+            VALUES (?, ?, ?)
+        """, (repo_id, lang, byte_count))
+    conn.commit()
+    conn.close()
+
+
+def insert_commits(repo_id, commit_dates):
+    conn = get_connection()
+    cur = conn.cursor()
+    for date in commit_dates:
+        cur.execute("""
+            INSERT INTO Commits (repo_id, commit_date)
+            VALUES (?, ?)
+        """, (repo_id, date))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_user(username):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT username, name, avatar_url, joined_at, public_repos
+        FROM Users WHERE username = ?
+    """, (username,))
+    row = cur.fetchone()
+    conn.close()
+
+    if row is None:
+        return None
+
+    return {
+        "username": row[0],
+        "name": row[1],
+        "avatar_url": row[2],
+        "joined_at": row[3],
+        "public_repos": row[4],
+    }
+
+
+def get_cached_repos(username):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT id, repo_name, stars FROM Repos WHERE username = ?
+    """, (username,))
+    rows = cur.fetchall()
+    conn.close()
+
+    return [{"id": r[0], "name": r[1], "stars": r[2]} for r in rows]
+
+
+def get_cached_languages(repo_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT language, bytes FROM Languages WHERE repo_id = ?
+    """, (repo_id,))
+    rows = cur.fetchall()
+    conn.close()
+
+    return {r[0]: r[1] for r in rows}
+
+
+def get_cached_commit_dates(repo_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT commit_date FROM Commits WHERE repo_id = ?
+    """, (repo_id,))
+    rows = cur.fetchall()
+    conn.close()
+
+    return [r[0] for r in rows]
+
+
+def get_languages_by_repo(repos):
+    """repos: list of repo dicts (with 'id'). Returns {repo_id: {lang: bytes}}"""
+    return {repo["id"]: get_cached_languages(repo["id"]) for repo in repos}
+
+
+def get_commits_by_repo(repos):
+    """repos: list of repo dicts (with 'id'). Returns {repo_id: [date, date, ...]}"""
+    return {repo["id"]: get_cached_commit_dates(repo["id"]) for repo in repos}

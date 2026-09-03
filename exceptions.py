@@ -1,0 +1,18 @@
+class NerdStalkerError(Exception):
+    """Base exception for this project."""
+    pass
+
+
+class UserNotFoundError(NerdStalkerError):
+    """Raised when the GitHub username doesn't exist."""
+    pass
+
+
+class RateLimitError(NerdStalkerError):
+    """Raised when GitHub's rate limit is hit."""
+    pass
+
+
+class GitHubAPIError(NerdStalkerError):
+    """Raised for any other non-200 response from the API."""
+    pass
