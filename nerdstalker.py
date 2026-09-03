@@ -1,5 +1,6 @@
 import argparse
 import sys
+from datetime import datetime
 import cache
 import fetch
 import aggregate
@@ -11,7 +12,7 @@ from exceptions import NerdStalkerError
 def fetch_and_store(username):
     print(f"Fetching fresh data for {username}...")
     user = fetch.get_user(username)
-    canonical_username = user["username"]  # GitHub's actual stored casing, not what the user typed
+    canonical_username = user["username"]
 
     cache.upsert_user(**user)
     cache.clear_user_data(canonical_username)
@@ -56,41 +57,109 @@ def print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_re
             print(f"  {month}: {count} commits")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Turn a GitHub username into a personal analytics summary.")
-    parser.add_argument("username", help="GitHub username to analyze")
-    parser.add_argument("--force", action="store_true", help="Ignore cache and refetch from GitHub")
-    args = parser.parse_args()
+def run_report(username, force):
+    """Fetch (or use cache), aggregate, render, and open a report for one username."""
+    if force or cache.is_stale(username, CACHE_MAX_AGE_HOURS):
+        user, repos = fetch_and_store(username)
+        remaining = fetch.get_rate_limit_remaining()
+        rate_status = f"{remaining} API requests left this hour" if remaining else "Fetched live"
+    else:
+        print(f"Using cached data for {username} (less than {CACHE_MAX_AGE_HOURS}h old).")
+        user = cache.get_cached_user(username)
+        repos = cache.get_cached_repos(username)
+        rate_status = "Loaded from cache, no API requests used"
 
+    languages_by_repo = cache.get_languages_by_repo(repos)
+    commits_by_repo = cache.get_commits_by_repo(repos)
+    lang_totals = aggregate.total_language_bytes(repos, languages_by_repo)
+    monthly_commits = aggregate.commits_per_month(repos, commits_by_repo)
+    top_repos = aggregate.top_repos_by_stars(repos, n=5)
+    top_commit_repos = aggregate.commits_per_repo(repos, commits_by_repo, n=10)
+    chart_langs = aggregate.top_n_languages(lang_totals, n=8)
+    chart_commits = aggregate.recent_months_only(monthly_commits, months=12)
+
+    print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_repos)
+
+    output_path = render.render_report(user, repos, chart_langs, chart_commits, top_repos, top_commit_repos, rate_status)
+    print(f"\nReport saved: {output_path}")
+    return output_path
+
+
+def cmd_report(args):
+    output_path = run_report(args.username, args.force)
+    render.open_report(output_path)
+
+
+def cmd_watch(args):
+    cache.add_to_watchlist(args.username, args.interval)
+    print(f"Watching {args.username}, checked every {args.interval}h.")
+
+
+def cmd_unwatch(args):
+    cache.remove_from_watchlist(args.username)
+    print(f"Stopped watching {args.username}.")
+
+
+def cmd_list(args):
+    entries = cache.get_watchlist()
+    if not entries:
+        print("Watchlist is empty. Add someone with: nerdstalker watch <username>")
+        return
+    print(f"{'Username':<25} {'Interval':<12} {'Last checked'}")
+    for e in entries:
+        if e["last_checked_at"]:
+            dt = datetime.fromisoformat(e["last_checked_at"])
+            last = dt.strftime("%Y-%m-%d %H:%M")
+        else:
+            last = "never"
+        print(f"{e['username']:<25} {e['interval_hours']}h{'':<9} {last}")
+
+
+def cmd_check(args):
+    due = cache.get_due_watchlist_entries()
+    if not due:
+        print("No watchlist entries due for a check right now.")
+        return
+
+    print(f"{len(due)} account(s) due for a check.")
+    for entry in due:
+        username = entry["username"]
+        try:
+            run_report(username, force=True)
+            cache.mark_watchlist_checked(username)
+        except NerdStalkerError as e:
+            print(f"Skipped {username}: {e}", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Turn GitHub usernames into personal analytics dashboards.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    report_parser = subparsers.add_parser("report", help="Generate a report for a username right now")
+    report_parser.add_argument("username", help="GitHub username to analyze")
+    report_parser.add_argument("--force", action="store_true", help="Ignore cache and refetch from GitHub")
+    report_parser.set_defaults(func=cmd_report)
+
+    watch_parser = subparsers.add_parser("watch", help="Add a username to the watchlist for periodic rechecking")
+    watch_parser.add_argument("username", help="GitHub username to watch")
+    watch_parser.add_argument("--interval", type=int, default=24, help="Hours between checks (default: 24)")
+    watch_parser.set_defaults(func=cmd_watch)
+
+    unwatch_parser = subparsers.add_parser("unwatch", help="Remove a username from the watchlist")
+    unwatch_parser.add_argument("username", help="GitHub username to stop watching")
+    unwatch_parser.set_defaults(func=cmd_unwatch)
+
+    list_parser = subparsers.add_parser("list", help="Show everyone on the watchlist")
+    list_parser.set_defaults(func=cmd_list)
+
+    check_parser = subparsers.add_parser("check", help="Check and refresh any watchlist entries that are due")
+    check_parser.set_defaults(func=cmd_check)
+
+    args = parser.parse_args()
     cache.init_db()
 
     try:
-        if args.force or cache.is_stale(args.username, CACHE_MAX_AGE_HOURS):
-            user, repos = fetch_and_store(args.username)
-            remaining = fetch.get_rate_limit_remaining()
-            rate_status = f"{remaining} API requests left this hour" if remaining else "Fetched live"
-        else:
-            print(f"Using cached data for {args.username} (less than {CACHE_MAX_AGE_HOURS}h old).")
-            user = cache.get_cached_user(args.username)
-            repos = cache.get_cached_repos(args.username)
-            rate_status = "Loaded from cache, no API requests used"
-
-        # One aggregation pass, shared by both the terminal summary and the HTML report
-        languages_by_repo = cache.get_languages_by_repo(repos)
-        commits_by_repo = cache.get_commits_by_repo(repos)
-        lang_totals = aggregate.total_language_bytes(repos, languages_by_repo)
-        monthly_commits = aggregate.commits_per_month(repos, commits_by_repo)
-        top_repos = aggregate.top_repos_by_stars(repos, n=5)
-        top_commit_repos = aggregate.commits_per_repo(repos, commits_by_repo, n=10)
-        chart_langs = aggregate.top_n_languages(lang_totals, n=8)
-        chart_commits = aggregate.recent_months_only(monthly_commits, months=12)
-
-        print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_repos)
-
-        output_path = render.render_report(user, repos, chart_langs, chart_commits, top_repos, top_commit_repos, rate_status)
-        print(f"\nReport saved: {output_path}")
-        render.open_report(output_path)
-
+        args.func(args)
     except NerdStalkerError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

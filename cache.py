@@ -52,6 +52,15 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS Watchlist (
+            username TEXT PRIMARY KEY,
+            check_interval_hours INTEGER DEFAULT 24,
+            last_checked_at TEXT,
+            added_at TEXT
+        )
+    """)
+
     conn.commit()
     conn.close()
 
@@ -88,7 +97,7 @@ def upsert_user(username, name, avatar_url, joined_at, public_repos):
 
 
 def clear_user_data(username):
-    """Wipe old repos/languages/commits for a user before inserting fresh data."""
+    """Wipe old repos/languages/commits for a user before clearing data."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
@@ -205,3 +214,59 @@ def get_languages_by_repo(repos):
 def get_commits_by_repo(repos):
     """repos: list of repo dicts (with 'id'). Returns {repo_id: [date, date, ...]}"""
     return {repo["id"]: get_cached_commit_dates(repo["id"]) for repo in repos}
+
+
+def add_to_watchlist(username, interval_hours=24):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO Watchlist (username, check_interval_hours, last_checked_at, added_at)
+        VALUES (?, ?, NULL, ?)
+        ON CONFLICT(username) DO UPDATE SET check_interval_hours=excluded.check_interval_hours
+    """, (username, interval_hours, datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def remove_from_watchlist(username):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM Watchlist WHERE username = ?", (username,))
+    conn.commit()
+    conn.close()
+
+
+def get_watchlist():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT username, check_interval_hours, last_checked_at, added_at FROM Watchlist")
+    rows = cur.fetchall()
+    conn.close()
+    return [
+        {"username": r[0], "interval_hours": r[1], "last_checked_at": r[2], "added_at": r[3]}
+        for r in rows
+    ]
+
+
+def mark_watchlist_checked(username):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE Watchlist SET last_checked_at = ? WHERE username = ?
+    """, (datetime.now().isoformat(), username))
+    conn.commit()
+    conn.close()
+
+
+def get_due_watchlist_entries():
+    """Returns watchlist entries where enough time has passed since last check."""
+    entries = get_watchlist()
+    due = []
+    for entry in entries:
+        if entry["last_checked_at"] is None:
+            due.append(entry)
+            continue
+        last_checked = datetime.fromisoformat(entry["last_checked_at"])
+        if datetime.now() - last_checked > timedelta(hours=entry["interval_hours"]):
+            due.append(entry)
+    return due

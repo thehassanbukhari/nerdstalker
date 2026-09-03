@@ -21,3 +21,4 @@ output/
 .vscode/
 .idea/
 .pytest_cache/
+watchlist.log
