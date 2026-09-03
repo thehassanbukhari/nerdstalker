@@ -1,12 +1,12 @@
 import argparse
 import sys
 from datetime import datetime
-import cache
-import fetch
-import aggregate
-import render
-from config import CACHE_MAX_AGE_HOURS
-from exceptions import NerdStalkerError
+from . import cache
+from . import fetch
+from . import aggregate
+from . import render
+from .config import CACHE_MAX_AGE_HOURS
+from .exceptions import NerdStalkerError
 
 
 def fetch_and_store(username):

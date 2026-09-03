@@ -1,4 +1,4 @@
-from config import DB_PATH
+from .config import DB_PATH
 import sqlite3
 from datetime import datetime, timedelta
 

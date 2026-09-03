@@ -1,7 +1,7 @@
 import requests
 from requests.exceptions import ConnectionError, Timeout
-from config import API_BASE_URL, GITHUB_TOKEN, USER_AGENT, REQUEST_TIMEOUT_SECONDS, MAX_REPOS_PER_USER
-from exceptions import UserNotFoundError, RateLimitError, GitHubAPIError, EmptyRepositoryError, NetworkError
+from .config import API_BASE_URL, GITHUB_TOKEN, USER_AGENT, REQUEST_TIMEOUT_SECONDS, MAX_REPOS_PER_USER
+from .exceptions import UserNotFoundError, RateLimitError, GitHubAPIError, EmptyRepositoryError, NetworkError
 
 
 _last_response = None

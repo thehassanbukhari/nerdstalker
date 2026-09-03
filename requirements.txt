@@ -1,4 +1,0 @@
-requests>=2.31.0
-
-# dev/test only
-pytest>=8.0.0

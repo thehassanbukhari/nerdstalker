@@ -2,10 +2,9 @@ import json
 import os
 import webbrowser
 from datetime import datetime
+from importlib.resources import files
 
-from config import OUTPUT_DIR
-
-TEMPLATE_PATH = os.path.join("templates", "report.html")
+from .config import OUTPUT_DIR
 
 
 def relative_time(date_str):
@@ -21,8 +20,8 @@ def relative_time(date_str):
 
 
 def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_commit_repos, rate_status):
-    with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
-        html = f.read()
+    template_path = files("nerdstalker").joinpath("templates", "report.html")
+    html = template_path.read_text(encoding="utf-8")
 
     total_stars = sum(r["stars"] for r in repos)
 
