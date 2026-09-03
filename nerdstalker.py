@@ -11,15 +11,18 @@ from exceptions import NerdStalkerError
 def fetch_and_store(username):
     print(f"Fetching fresh data for {username}...")
     user = fetch.get_user(username)
+    canonical_username = user["username"]  # GitHub's actual stored casing, not what the user typed
+
     cache.upsert_user(**user)
-    cache.clear_user_data(username)
-    repos = fetch.get_repos(username)
+    cache.clear_user_data(canonical_username)
+
+    repos = fetch.get_repos(canonical_username)
     for repo in repos:
-        cache.insert_repo(repo["id"], username, repo["name"], repo["stars"])
-        languages = fetch.get_languages(username, repo["name"])
+        cache.insert_repo(repo["id"], canonical_username, repo["name"], repo["stars"])
+        languages = fetch.get_languages(canonical_username, repo["name"])
         if languages:
             cache.insert_languages(repo["id"], languages)
-        commit_dates = fetch.get_commit_dates(username, repo["name"])
+        commit_dates = fetch.get_commit_dates(canonical_username, repo["name"])
         if commit_dates:
             cache.insert_commits(repo["id"], commit_dates)
     return user, repos
