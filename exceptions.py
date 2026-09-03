@@ -20,3 +20,7 @@ class GitHubAPIError(NerdStalkerError):
 class EmptyRepositoryError(NerdStalkerError):
     """Raised when a repo exists but has no commits yet."""
     pass
+    
+class NetworkError(NerdStalkerError):
+    """Raised when the network itself is unreachable, not a GitHub API error."""
+    pass

@@ -1,6 +1,7 @@
 import requests
+from requests.exceptions import ConnectionError, Timeout
 from config import API_BASE_URL, GITHUB_TOKEN, USER_AGENT, REQUEST_TIMEOUT_SECONDS, MAX_REPOS_PER_USER
-from exceptions import UserNotFoundError, RateLimitError, GitHubAPIError, EmptyRepositoryError
+from exceptions import UserNotFoundError, RateLimitError, GitHubAPIError, EmptyRepositoryError, NetworkError
 
 
 _last_response = None
@@ -19,7 +20,13 @@ def _headers():
 
 def _get(url, params=None):
     global _last_response
-    response = requests.get(url, headers=_headers(), params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+    try:
+        response = requests.get(url, headers=_headers(), params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+    except ConnectionError:
+        raise NetworkError("Could not reach GitHub. Check your internet connection.")
+    except Timeout:
+        raise NetworkError("Request to GitHub timed out. Check your internet connection and try again.")
+
     _last_response = response
 
     if response.status_code == 404:
