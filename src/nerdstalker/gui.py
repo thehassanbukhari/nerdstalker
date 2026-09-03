@@ -1,5 +1,6 @@
-import tkinter as tk
-from tkinter import ttk, messagebox
+import ttkbootstrap as tb
+from ttkbootstrap.constants import *
+from tkinter import messagebox
 import threading
 
 from . import cache
@@ -17,19 +18,19 @@ class NerdStalkerApp:
         self._build_report_tab()
 
     def _build_report_tab(self):
-        frame = ttk.Frame(self.root, padding=20)
+        frame = tb.Frame(self.root, padding=20)
         frame.pack(fill="both", expand=True)
 
-        ttk.Label(frame, text="GitHub username", font=("", 11)).pack(anchor="w")
+        tb.Label(frame, text="GitHub username", font=("", 11)).pack(anchor="w")
 
-        self.username_entry = ttk.Entry(frame, width=30)
+        self.username_entry = tb.Entry(frame, width=30)
         self.username_entry.pack(anchor="w", pady=(4, 12))
         self.username_entry.bind("<Return>", lambda event: self._on_get_report())
 
-        self.get_report_btn = ttk.Button(frame, text="Get Report", command=self._on_get_report)
+        self.get_report_btn = tb.Button(frame, text="Get Report", command=self._on_get_report)
         self.get_report_btn.pack(anchor="w")
 
-        self.status_label = ttk.Label(frame, text="", foreground="gray")
+        self.status_label = tb.Label(frame, text="", foreground="gray")
         self.status_label.pack(anchor="w", pady=(12, 0))
 
     def _on_get_report(self):
@@ -64,7 +65,7 @@ class NerdStalkerApp:
 
 
 def main():
-    root = tk.Tk()
+    root = tb.Window(themename="darkly")
     app = NerdStalkerApp(root)
     root.mainloop()
 
