@@ -1,7 +1,7 @@
 # Nerd Stalker
 
 A local, installable desktop app that fetches a GitHub user's public data
-and turns it into a visual analytics dashboard — languages used, commit
+and turns it into a visual analytics dashboard, languages used, commit
 activity, repo stats, stars.
 
 No server, no paid APIs, no web framework. Built entirely from scratch
