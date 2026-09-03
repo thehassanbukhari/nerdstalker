@@ -1,5 +1,7 @@
 # Nerd Stalker
 
+See [SETUP.md](SETUP.md) for installation, token setup, and watchlist usage.
+
 A local, installable desktop app that fetches a GitHub user's public data
 and turns it into a visual analytics dashboard, languages used, commit
 activity, repo stats, stars.
