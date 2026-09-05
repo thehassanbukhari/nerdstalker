@@ -9,16 +9,25 @@ from .config import CACHE_MAX_AGE_HOURS
 from .exceptions import NerdStalkerError
 
 
-def fetch_and_store(username):
-    print(f"Fetching fresh data for {username}...")
+def fetch_and_store(username, progress_callback=None):
+    def notify(msg):
+        print(msg)
+        if progress_callback:
+            progress_callback(msg)
+
+    notify(f"Fetching profile for {username}...")
     user = fetch.get_user(username)
     canonical_username = user["username"]
 
     cache.upsert_user(**user)
     cache.clear_user_data(canonical_username)
 
+    notify("Fetching repository list...")
     repos = fetch.get_repos(canonical_username)
-    for repo in repos:
+
+    total = len(repos)
+    for i, repo in enumerate(repos, start=1):
+        notify(f"Fetching {repo['name']} ({i}/{total})...")
         cache.insert_repo(repo["id"], canonical_username, repo["name"], repo["stars"])
         languages = fetch.get_languages(canonical_username, repo["name"])
         if languages:
@@ -57,18 +66,23 @@ def print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_re
             print(f"  {month}: {count} commits")
 
 
-def run_report(username, force):
-    """Fetch (or use cache), aggregate, render, and open a report for one username."""
+def run_report(username, force, progress_callback=None):
+    def notify(msg):
+        if progress_callback:
+            progress_callback(msg)
+
     if force or cache.is_stale(username, CACHE_MAX_AGE_HOURS):
-        user, repos = fetch_and_store(username)
+        user, repos = fetch_and_store(username, progress_callback=progress_callback)
         remaining = fetch.get_rate_limit_remaining()
         rate_status = f"{remaining} API requests left this hour" if remaining else "Fetched live"
     else:
+        notify(f"Loading cached data for {username}...")
         print(f"Using cached data for {username} (less than {CACHE_MAX_AGE_HOURS}h old).")
         user = cache.get_cached_user(username)
         repos = cache.get_cached_repos(username)
         rate_status = "Loaded from cache, no API requests used"
 
+    notify("Structuring data...")
     languages_by_repo = cache.get_languages_by_repo(repos)
     commits_by_repo = cache.get_commits_by_repo(repos)
     lang_totals = aggregate.total_language_bytes(repos, languages_by_repo)
@@ -80,6 +94,7 @@ def run_report(username, force):
 
     print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_repos)
 
+    notify("Building visualization...")
     output_path = render.render_report(user, repos, chart_langs, chart_commits, top_repos, top_commit_repos, rate_status)
     print(f"\nReport saved: {output_path}")
     return output_path

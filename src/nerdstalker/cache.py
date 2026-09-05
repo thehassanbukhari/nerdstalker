@@ -270,3 +270,20 @@ def get_due_watchlist_entries():
         if datetime.now() - last_checked > timedelta(hours=entry["interval_hours"]):
             due.append(entry)
     return due
+
+
+def get_all_cached_users():
+    """Returns every user ever fetched, most recently fetched first."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT username, name, avatar_url, fetched_at
+        FROM Users
+        ORDER BY fetched_at DESC
+    """)
+    rows = cur.fetchall()
+    conn.close()
+    return [
+        {"username": r[0], "name": r[1], "avatar_url": r[2], "fetched_at": r[3]}
+        for r in rows
+    ]
