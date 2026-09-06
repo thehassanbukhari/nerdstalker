@@ -24,6 +24,12 @@ def init_db():
         )
     """)
 
+    # Schema migration: add last_viewed_at column if it doesn't exist
+    try:
+        cur.execute("ALTER TABLE Users ADD COLUMN last_viewed_at TEXT")
+    except sqlite3.OperationalError:
+        pass  # column already exists on databases created before this change
+
     cur.execute("""
         CREATE TABLE IF NOT EXISTS Repos (
             id INTEGER PRIMARY KEY,
@@ -58,6 +64,13 @@ def init_db():
             check_interval_hours INTEGER DEFAULT 24,
             last_checked_at TEXT,
             added_at TEXT
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS Settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
         )
     """)
 
@@ -152,7 +165,7 @@ def get_cached_user(username):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
-        SELECT username, name, avatar_url, joined_at, public_repos
+        SELECT username, name, avatar_url, joined_at, public_repos, fetched_at
         FROM Users WHERE username = ?
     """, (username,))
     row = cur.fetchone()
@@ -167,6 +180,7 @@ def get_cached_user(username):
         "avatar_url": row[2],
         "joined_at": row[3],
         "public_repos": row[4],
+        "fetched_at": row[5],
     }
 
 
@@ -287,3 +301,80 @@ def get_all_cached_users():
         {"username": r[0], "name": r[1], "avatar_url": r[2], "fetched_at": r[3]}
         for r in rows
     ]
+
+
+def mark_profile_viewed(username):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE Users SET last_viewed_at = ? WHERE username = ?", (datetime.now().isoformat(), username))
+    conn.commit()
+    conn.close()
+
+
+def get_recently_fetched(limit=6):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT username, name, avatar_url, fetched_at FROM Users
+        ORDER BY fetched_at DESC LIMIT ?
+    """, (limit,))
+    rows = cur.fetchall()
+    conn.close()
+    return [{"username": r[0], "name": r[1], "avatar_url": r[2], "fetched_at": r[3]} for r in rows]
+
+
+def get_recently_viewed(limit=6):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT username, name, avatar_url, last_viewed_at FROM Users
+        WHERE last_viewed_at IS NOT NULL
+        ORDER BY last_viewed_at DESC LIMIT ?
+    """, (limit,))
+    rows = cur.fetchall()
+    conn.close()
+    return [{"username": r[0], "name": r[1], "avatar_url": r[2], "last_viewed_at": r[3]} for r in rows]
+
+
+def get_all_profiles_with_meta():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT u.username, u.name, u.avatar_url, u.public_repos, u.fetched_at,
+               COUNT(r.id) as analyzed_repos,
+               COALESCE(SUM(r.stars), 0) as total_stars
+        FROM Users u
+        LEFT JOIN Repos r ON r.username = u.username
+        GROUP BY u.username
+        ORDER BY u.fetched_at DESC
+    """)
+    rows = cur.fetchall()
+    conn.close()
+    return [
+        {
+            "username": r[0], "name": r[1], "avatar_url": r[2],
+            "public_repos": r[3], "fetched_at": r[4],
+            "analyzed_repos": r[5], "total_stars": r[6],
+        }
+        for r in rows
+    ]
+
+
+def get_setting(key, default=None):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM Settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO Settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value
+    """, (key, value))
+    conn.commit()
+    conn.close()

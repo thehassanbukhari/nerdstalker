@@ -24,3 +24,7 @@ class EmptyRepositoryError(NerdStalkerError):
 class NetworkError(NerdStalkerError):
     """Raised when the network itself is unreachable, not a GitHub API error."""
     pass
+
+class OperationCancelled(NerdStalkerError):
+    """Raised when the user cancels an in-progress fetch or check."""
+    pass

@@ -6,10 +6,10 @@ from . import fetch
 from . import aggregate
 from . import render
 from .config import CACHE_MAX_AGE_HOURS
-from .exceptions import NerdStalkerError
+from .exceptions import NerdStalkerError, OperationCancelled
 
 
-def fetch_and_store(username, progress_callback=None):
+def fetch_and_store(username, progress_callback=None, cancel_event=None):
     def notify(msg):
         print(msg)
         if progress_callback:
@@ -27,6 +27,10 @@ def fetch_and_store(username, progress_callback=None):
 
     total = len(repos)
     for i, repo in enumerate(repos, start=1):
+        if cancel_event and cancel_event.is_set():
+            notify("Cancelled.")
+            raise OperationCancelled("Fetch cancelled by user.")
+
         notify(f"Fetching {repo['name']} ({i}/{total})...")
         cache.insert_repo(repo["id"], canonical_username, repo["name"], repo["stars"])
         languages = fetch.get_languages(canonical_username, repo["name"])
@@ -66,13 +70,13 @@ def print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_re
             print(f"  {month}: {count} commits")
 
 
-def run_report(username, force, progress_callback=None):
+def run_report(username, force, progress_callback=None, cancel_event=None):
     def notify(msg):
         if progress_callback:
             progress_callback(msg)
 
     if force or cache.is_stale(username, CACHE_MAX_AGE_HOURS):
-        user, repos = fetch_and_store(username, progress_callback=progress_callback)
+        user, repos = fetch_and_store(username, progress_callback=progress_callback, cancel_event=cancel_event)
         remaining = fetch.get_rate_limit_remaining()
         rate_status = f"{remaining} API requests left this hour" if remaining else "Fetched live"
     else:

@@ -41,6 +41,7 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
         "__COMMIT_JSON__": json.dumps(monthly_commits),
         "__TOP_REPOS_JSON__": json.dumps(top_repos),
         "__TOP_COMMIT_REPOS_JSON__": json.dumps(top_commit_repos),
+        "__ALL_REPOS_JSON__": json.dumps([{"name": r["name"], "stars": r["stars"]} for r in repos]),
     }
 
     for placeholder, value in replacements.items():
