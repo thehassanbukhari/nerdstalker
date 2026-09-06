@@ -2,12 +2,15 @@ import json
 import os
 import threading
 import webview
+import webbrowser
 
 from nerdstalker import cache
 from nerdstalker.cli import run_report
 from nerdstalker.exceptions import NerdStalkerError, OperationCancelled
 from nerdstalker import aggregate
 from nerdstalker import render
+from nerdstalker import fetch
+from nerdstalker.config import GITHUB_TOKEN as ENV_GITHUB_TOKEN
 
 
 def humanize_ago(iso_str):
@@ -132,7 +135,6 @@ class Api:
         return {"success": True}
 
     def _check_thread(self, username):
-        from nerdstalker import fetch
         from nerdstalker.config import CACHE_MAX_AGE_HOURS
 
         try:
@@ -259,6 +261,40 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    # ---------- Token & Onboarding ----------
+
+    def get_github_status(self):
+        has_token = bool(cache.get_setting("github_token")) or bool(ENV_GITHUB_TOKEN)
+        return {"has_token": has_token}
+
+    def set_github_token(self, token):
+        cache.set_setting("github_token", token.strip())
+        return {"success": True}
+
+    def clear_github_token(self):
+        cache.set_setting("github_token", "")
+        return {"success": True}
+
+    def check_rate_limit(self):
+        try:
+            status = fetch.get_rate_limit_status()
+            return {"success": True, **status}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def should_show_onboarding(self):
+        dismissed = cache.get_setting("onboarding_dismissed") == "true"
+        has_token = bool(cache.get_setting("github_token")) or bool(ENV_GITHUB_TOKEN)
+        return {"show": (not has_token) and (not dismissed)}
+
+    def dismiss_onboarding(self):
+        cache.set_setting("onboarding_dismissed", "true")
+        return {"success": True}
+
+    def open_external(self, url):
+        webbrowser.open(url)
+        return {"success": True}
+
 
 def main():
     cache.init_db()
@@ -276,6 +312,9 @@ def main():
         api.get_recently_fetched, api.get_recently_viewed, api.get_all_profiles,
         api.clone_repo, api.quick_check, api.check_username,
         api.compare_profiles,
+        api.get_github_status, api.set_github_token, api.clear_github_token,
+        api.check_rate_limit, api.should_show_onboarding, api.dismiss_onboarding,
+        api.open_external,
     )
 
     webview.start()

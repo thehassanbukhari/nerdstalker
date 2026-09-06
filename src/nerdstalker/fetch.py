@@ -8,13 +8,15 @@ _last_response = None
 
 
 def _headers():
+    from . import cache
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": USER_AGENT,
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    if GITHUB_TOKEN:
-        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+    token = cache.get_setting("github_token") or GITHUB_TOKEN
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
@@ -50,6 +52,12 @@ def get_rate_limit_remaining():
     if _last_response is None:
         return None
     return _last_response.headers.get("X-RateLimit-Remaining")
+
+
+def get_rate_limit_status():
+    resp = _get(f"{API_BASE_URL}/rate_limit")
+    data = resp.json()["resources"]["core"]
+    return {"limit": data["limit"], "remaining": data["remaining"]}
 
 
 def get_user(username):
