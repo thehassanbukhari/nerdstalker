@@ -30,6 +30,12 @@ def init_db():
     except sqlite3.OperationalError:
         pass  # column already exists on databases created before this change
 
+    # Schema migration: add followers column if it doesn't exist
+    try:
+        cur.execute("ALTER TABLE Users ADD COLUMN followers INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass  # column already exists on databases created before this change
+
     cur.execute("""
         CREATE TABLE IF NOT EXISTS Repos (
             id INTEGER PRIMARY KEY,
@@ -92,19 +98,20 @@ def is_stale(username, max_age_hours=24):
     return datetime.now() - fetched_at > timedelta(hours=max_age_hours)
 
 
-def upsert_user(username, name, avatar_url, joined_at, public_repos):
+def upsert_user(username, name, avatar_url, joined_at, public_repos, followers=0):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO Users (username, name, avatar_url, joined_at, public_repos, fetched_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO Users (username, name, avatar_url, joined_at, public_repos, followers, fetched_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(username) DO UPDATE SET
             name=excluded.name,
             avatar_url=excluded.avatar_url,
             joined_at=excluded.joined_at,
             public_repos=excluded.public_repos,
+            followers=excluded.followers,
             fetched_at=excluded.fetched_at
-    """, (username, name, avatar_url, joined_at, public_repos, datetime.now().isoformat()))
+    """, (username, name, avatar_url, joined_at, public_repos, followers, datetime.now().isoformat()))
     conn.commit()
     conn.close()
 
@@ -165,7 +172,7 @@ def get_cached_user(username):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
-        SELECT username, name, avatar_url, joined_at, public_repos, fetched_at
+        SELECT username, name, avatar_url, joined_at, public_repos, fetched_at, followers
         FROM Users WHERE username = ?
     """, (username,))
     row = cur.fetchone()
@@ -181,6 +188,7 @@ def get_cached_user(username):
         "joined_at": row[3],
         "public_repos": row[4],
         "fetched_at": row[5],
+        "followers": row[6],
     }
 
 

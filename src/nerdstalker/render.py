@@ -34,6 +34,7 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
         "__JOINED_RELATIVE__": relative_time(user["joined_at"]),
         "__RATE_STATUS__": rate_status,
         "__PUBLIC_REPOS__": str(user["public_repos"]),
+        "__FOLLOWERS__": f"{user.get('followers', 0):,}",
         "__ANALYZED_REPOS__": str(len(repos)),
         "__TOTAL_STARS__": f"{total_stars:,}",
         "__GENERATED_AT__": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -50,6 +51,52 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     output_path = os.path.join(OUTPUT_DIR, f"{user['username']}_report.html")
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+    return output_path
+
+
+def render_comparison(data_a, data_b):
+    template_path = os.path.join(os.path.dirname(__file__), "templates", "compare.html")
+    with open(template_path, "r", encoding="utf-8") as f:
+        html = f.read()
+
+    def summarize(data):
+        total_stars = sum(r["stars"] for r in data["repos"])
+        return {
+            "name": data["user"]["name"],
+            "username": data["user"]["username"],
+            "avatar_url": data["user"]["avatar_url"],
+            "public_repos": data["user"]["public_repos"],
+            "followers": data["user"].get("followers", 0),
+            "analyzed_repos": len(data["repos"]),
+            "total_stars": total_stars,
+        }
+
+    a = summarize(data_a)
+    b = summarize(data_b)
+
+    replacements = {
+        "__A_NAME__": a["name"], "__A_USERNAME__": a["username"], "__A_AVATAR__": a["avatar_url"],
+        "__A_PUBLIC_REPOS__": str(a["public_repos"]), "__A_ANALYZED__": str(a["analyzed_repos"]),
+        "__A_STARS__": f"{a['total_stars']:,}", "__A_FOLLOWERS__": f"{a['followers']:,}",
+        "__B_NAME__": b["name"], "__B_USERNAME__": b["username"], "__B_AVATAR__": b["avatar_url"],
+        "__B_PUBLIC_REPOS__": str(b["public_repos"]), "__B_ANALYZED__": str(b["analyzed_repos"]),
+        "__B_STARS__": f"{b['total_stars']:,}", "__B_FOLLOWERS__": f"{b['followers']:,}",
+        "__A_LANG_JSON__": json.dumps(data_a["lang_totals"]),
+        "__B_LANG_JSON__": json.dumps(data_b["lang_totals"]),
+        "__A_COMMITS_JSON__": json.dumps(data_a["monthly_commits"]),
+        "__B_COMMITS_JSON__": json.dumps(data_b["monthly_commits"]),
+        "__GENERATED_AT__": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+
+    for placeholder, value in replacements.items():
+        html = html.replace(placeholder, value)
+
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    output_path = os.path.join(OUTPUT_DIR, f"compare_{a['username']}_vs_{b['username']}.html")
 
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(html)

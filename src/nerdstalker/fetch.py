@@ -61,6 +61,7 @@ def get_user(username):
         "avatar_url": data["avatar_url"],
         "joined_at": data["created_at"],
         "public_repos": data["public_repos"],
+        "followers": data.get("followers", 0),
     }
 
 

@@ -6,6 +6,8 @@ import webview
 from nerdstalker import cache
 from nerdstalker.cli import run_report
 from nerdstalker.exceptions import NerdStalkerError, OperationCancelled
+from nerdstalker import aggregate
+from nerdstalker import render
 
 
 def humanize_ago(iso_str):
@@ -235,6 +237,28 @@ class Api:
         except subprocess.CalledProcessError as e:
             return {"success": False, "error": e.stderr.strip() or "Clone failed."}
 
+    # ---------- Comparison ----------
+
+    def _build_compare_data(self, username):
+        user = cache.get_cached_user(username)
+        repos = cache.get_cached_repos(username)
+        languages_by_repo = cache.get_languages_by_repo(repos)
+        commits_by_repo = cache.get_commits_by_repo(repos)
+        lang_totals = aggregate.top_n_languages(aggregate.total_language_bytes(repos, languages_by_repo), n=6)
+        monthly_commits = aggregate.recent_months_only(aggregate.commits_per_month(repos, commits_by_repo), months=12)
+        return {"user": user, "repos": repos, "lang_totals": lang_totals, "monthly_commits": monthly_commits}
+
+    def compare_profiles(self, username_a, username_b):
+        try:
+            data_a = self._build_compare_data(username_a)
+            data_b = self._build_compare_data(username_b)
+            theme = cache.get_setting("theme", "dark")
+            output_path = render.render_comparison(data_a, data_b)
+            self.window.load_url(f"file://{output_path}?theme={theme}")
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
 
 def main():
     cache.init_db()
@@ -251,6 +275,7 @@ def main():
         api.start_check, api.cancel_check,
         api.get_recently_fetched, api.get_recently_viewed, api.get_all_profiles,
         api.clone_repo, api.quick_check, api.check_username,
+        api.compare_profiles,
     )
 
     webview.start()

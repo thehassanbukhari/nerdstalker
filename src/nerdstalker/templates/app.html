@@ -136,6 +136,14 @@
   .preview-card img { width: 56px; height: 56px; border-radius: 50%; }
   .preview-card .meta { font-size: 13px; color: var(--text-dim); }
   .preview-card .meta strong { color: var(--heading); font-size: 15px; display: block; margin-bottom: 4px; }
+
+  .compare-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .compare-header h2 { margin: 0; }
 </style>
 </head>
 <body>
@@ -192,10 +200,13 @@
     </div>
   </div>
   <div class="card">
-    <h2>All Profiles</h2>
+    <div class="compare-header">
+      <h2>All Profiles</h2>
+      <button class="primary" id="compare-btn" onclick="compareSelected()" disabled>Compare Selected (0/2)</button>
+    </div>
     <table>
-      <thead><tr><th>Username</th><th>Public repos</th><th>Analyzed</th><th>Total stars</th><th>Last fetched</th></tr></thead>
-      <tbody id="all-profiles-body"><tr class="empty-row"><td colspan="5">Loading...</td></tr></tbody>
+      <thead><tr><th></th><th>Username</th><th>Public repos</th><th>Analyzed</th><th>Total stars</th><th>Last fetched</th></tr></thead>
+      <tbody id="all-profiles-body"><tr class="empty-row"><td colspan="6">Loading...</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -249,6 +260,7 @@
   let pendingReport = null;
   let checkedUsername = null;
   let selectedUnit = 'hours';
+  let compareSelection = [];
 
   document.addEventListener('wheel', (e) => {
     if (e.ctrlKey) e.preventDefault();
@@ -526,21 +538,51 @@
     }
   }
 
+  function toggleCompareSelect(username, checked) {
+    if (checked) {
+      if (compareSelection.length >= 2) {
+        // Uncheck the box by resetting the row's checkbox state
+        loadAllProfiles();
+        return;
+      }
+      compareSelection.push(username);
+    } else {
+      compareSelection = compareSelection.filter(u => u !== username);
+    }
+    document.getElementById('compare-btn').textContent = `Compare Selected (${compareSelection.length}/2)`;
+    document.getElementById('compare-btn').disabled = compareSelection.length !== 2;
+  }
+
+  async function compareSelected() {
+    if (compareSelection.length !== 2) return;
+    const btn = document.getElementById('compare-btn');
+    btn.disabled = true;
+    btn.textContent = "Comparing...";
+    const result = await pywebview.api.compare_profiles(compareSelection[0], compareSelection[1]);
+    if (!result.success) {
+      alert(result.error);
+      btn.disabled = false;
+      btn.textContent = `Compare Selected (${compareSelection.length}/2)`;
+    }
+  }
+
   async function loadAllProfiles() {
     const body = document.getElementById('all-profiles-body');
+    compareSelection = [];
+    document.getElementById('compare-btn').textContent = 'Compare Selected (0/2)';
+    document.getElementById('compare-btn').disabled = true;
     try {
       const profiles = await pywebview.api.get_all_profiles();
       body.innerHTML = "";
       if (profiles.length === 0) {
-        body.innerHTML = '<tr class="empty-row"><td colspan="5">No profiles fetched yet.</td></tr>';
+        body.innerHTML = '<tr class="empty-row"><td colspan="6">No profiles fetched yet.</td></tr>';
         return;
       }
       for (const p of profiles) {
         const row = document.createElement('tr');
-        row.style.cursor = 'pointer';
-        row.onclick = () => openProfile(p.username);
         row.innerHTML = `
-          <td>${p.username}</td>
+          <td><input type="checkbox" onclick="event.stopPropagation(); toggleCompareSelect('${p.username}', this.checked)"></td>
+          <td style="cursor:pointer;" onclick="openProfile('${p.username}')">${p.username}</td>
           <td>${p.public_repos}</td>
           <td>${p.analyzed_repos}</td>
           <td>${p.total_stars.toLocaleString()}</td>
@@ -549,7 +591,7 @@
         body.appendChild(row);
       }
     } catch (e) {
-      body.innerHTML = '<tr class="empty-row"><td colspan="5">Could not load.</td></tr>';
+      body.innerHTML = '<tr class="empty-row"><td colspan="6">Could not load.</td></tr>';
     }
   }
 
