@@ -1,5 +1,4 @@
-import aggregate
-
+from nerdstalker import aggregate
 
 def test_total_language_bytes():
     repos = [{"id": 1}, {"id": 2}]
@@ -23,6 +22,16 @@ def test_commits_per_month():
     commits_by_repo = {1: ["2026-01-05", "2026-01-20", "2026-02-01"]}
     result = aggregate.commits_per_month(repos, commits_by_repo)
     assert result == {"2026-01": 2, "2026-02": 1}
+
+
+def test_commits_per_day():
+    repos = [{"id": 1}, {"id": 2}]
+    commits_by_repo = {
+        1: ["2026-01-05", "2026-01-05", "2026-01-06"],
+        2: ["2026-01-05"],
+    }
+    result = aggregate.commits_per_day(repos, commits_by_repo)
+    assert result == {"2026-01-05": 3, "2026-01-06": 1}
 
 
 def test_top_repos_by_stars():

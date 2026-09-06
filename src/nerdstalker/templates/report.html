@@ -17,6 +17,11 @@
     --heading: #f0f6fc;
     --accent: #58a6ff;
     --grid-line: #21262d;
+    --heat-0: #21262d;
+    --heat-1: #0e4429;
+    --heat-2: #006d32;
+    --heat-3: #26a641;
+    --heat-4: #39d353;
   }
 
   body.light {
@@ -28,6 +33,11 @@
     --heading: #1f2328;
     --accent: #0969da;
     --grid-line: #eaeef2;
+    --heat-0: #ebedf0;
+    --heat-1: #9be9a8;
+    --heat-2: #40c463;
+    --heat-3: #30a14e;
+    --heat-4: #216e39;
   }
 
   body {
@@ -68,6 +78,21 @@
   .stat-box { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px; }
   .stat-box .value { font-size: 26px; font-weight: 600; color: var(--heading); }
   .stat-box .label { font-size: 13px; color: var(--text-dim); margin-top: 2px; }
+
+  .heatmap-grid {
+    display: grid;
+    grid-template-rows: repeat(7, 11px);
+    grid-auto-flow: column;
+    gap: 3px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+  .heat-cell { width: 11px; height: 11px; border-radius: 2px; }
+  .heat-0 { background: var(--heat-0); }
+  .heat-1 { background: var(--heat-1); }
+  .heat-2 { background: var(--heat-2); }
+  .heat-3 { background: var(--heat-3); }
+  .heat-4 { background: var(--heat-4); }
 
   .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
   @media (max-width: 720px) {
@@ -116,6 +141,12 @@
       <div class="value">__TOTAL_STARS__</div>
       <div class="label">Total stars</div>
     </div>
+  </div>
+
+  <div class="chart-block">
+    <h2>Contribution activity (last year)</h2>
+    <div class="heatmap-grid" id="heatmap-grid"></div>
+    <div class="note">Based on cached commit history, last 500 commits per repo.</div>
   </div>
 
   <div class="chart-grid">
@@ -197,6 +228,7 @@
   const topCommitReposData = __TOP_COMMIT_REPOS_JSON__;
   const currentUsername = "__USERNAME__";
   const allReposData = __ALL_REPOS_JSON__;
+  const dailyCommits = __DAILY_COMMITS_JSON__;
 
   new Chart(document.getElementById('languageChart'), {
     type: 'doughnut',
@@ -257,6 +289,40 @@
     }
   });
 
+  function buildHeatmap(dailyData) {
+    const container = document.getElementById('heatmap-grid');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const totalDays = 371;
+    const start = new Date(today);
+    start.setDate(start.getDate() - (totalDays - 1));
+    start.setDate(start.getDate() - start.getDay());
+
+    const counts = Object.values(dailyData);
+    const maxCount = counts.length ? Math.max(...counts) : 0;
+
+    function levelFor(count) {
+      if (count === 0 || maxCount === 0) return 0;
+      const ratio = count / maxCount;
+      if (ratio > 0.75) return 4;
+      if (ratio > 0.5) return 3;
+      if (ratio > 0.25) return 2;
+      return 1;
+    }
+
+    const cursor = new Date(start);
+    while (cursor <= today) {
+      const iso = cursor.toISOString().slice(0, 10);
+      const count = dailyData[iso] || 0;
+      const cell = document.createElement('div');
+      cell.className = 'heat-cell heat-' + levelFor(count);
+      cell.title = `${iso}: ${count} commit${count !== 1 ? 's' : ''}`;
+      container.appendChild(cell);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  }
+
   function renderAllRepos() {
     const body = document.getElementById('all-repos-body');
     body.innerHTML = "";
@@ -299,6 +365,7 @@
     btn.disabled = false;
   }
 
+  buildHeatmap(dailyCommits);
   renderAllRepos();
 </script>
 

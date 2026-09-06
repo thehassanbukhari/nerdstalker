@@ -19,7 +19,7 @@ def relative_time(date_str):
     return f"{days} day{'s' if days != 1 else ''} ago"
 
 
-def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_commit_repos, rate_status):
+def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_commit_repos, rate_status, daily_commits):
     template_path = files("nerdstalker").joinpath("templates", "report.html")
     html = template_path.read_text(encoding="utf-8")
 
@@ -42,6 +42,7 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
         "__TOP_REPOS_JSON__": json.dumps(top_repos),
         "__TOP_COMMIT_REPOS_JSON__": json.dumps(top_commit_repos),
         "__ALL_REPOS_JSON__": json.dumps([{"name": r["name"], "stars": r["stars"]} for r in repos]),
+        "__DAILY_COMMITS_JSON__": json.dumps(daily_commits),
     }
 
     for placeholder, value in replacements.items():

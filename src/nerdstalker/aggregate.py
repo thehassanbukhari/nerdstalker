@@ -22,6 +22,16 @@ def commits_per_month(repos, commits_by_repo):
     return dict(sorted(counts.items()))
 
 
+def commits_per_day(repos, commits_by_repo):
+    """Count commits grouped by exact date (YYYY-MM-DD) across all repos. Returns {date: count}."""
+    counts = defaultdict(int)
+    for repo in repos:
+        dates = commits_by_repo.get(repo["id"], [])
+        for date in dates:
+            counts[date] += 1
+    return dict(counts)
+
+
 def top_repos_by_stars(repos, n=5):
     """Returns the top n repos sorted by stars descending."""
     return sorted(repos, key=lambda r: r["stars"], reverse=True)[:n]

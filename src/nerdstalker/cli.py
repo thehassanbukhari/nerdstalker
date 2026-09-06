@@ -91,6 +91,7 @@ def run_report(username, force, progress_callback=None, cancel_event=None):
     commits_by_repo = cache.get_commits_by_repo(repos)
     lang_totals = aggregate.total_language_bytes(repos, languages_by_repo)
     monthly_commits = aggregate.commits_per_month(repos, commits_by_repo)
+    daily_commits = aggregate.commits_per_day(repos, commits_by_repo)
     top_repos = aggregate.top_repos_by_stars(repos, n=5)
     top_commit_repos = aggregate.commits_per_repo(repos, commits_by_repo, n=10)
     chart_langs = aggregate.top_n_languages(lang_totals, n=8)
@@ -99,7 +100,7 @@ def run_report(username, force, progress_callback=None, cancel_event=None):
     print_summary(user, repos, rate_status, lang_totals, monthly_commits, top_repos)
 
     notify("Building visualization...")
-    output_path = render.render_report(user, repos, chart_langs, chart_commits, top_repos, top_commit_repos, rate_status)
+    output_path = render.render_report(user, repos, chart_langs, chart_commits, top_repos, top_commit_repos, rate_status, daily_commits)
     print(f"\nReport saved: {output_path}")
     return output_path
 
