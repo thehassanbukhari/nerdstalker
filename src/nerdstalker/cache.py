@@ -87,7 +87,7 @@ def init_db():
 def is_stale(username, max_age_hours=24):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT fetched_at FROM Users WHERE username = ?", (username,))
+    cur.execute("SELECT fetched_at FROM Users WHERE username = ? COLLATE NOCASE", (username,))
     row = cur.fetchone()
     conn.close()
 
@@ -173,7 +173,7 @@ def get_cached_user(username):
     cur = conn.cursor()
     cur.execute("""
         SELECT username, name, avatar_url, joined_at, public_repos, fetched_at, followers
-        FROM Users WHERE username = ?
+        FROM Users WHERE username = ? COLLATE NOCASE
     """, (username,))
     row = cur.fetchone()
     conn.close()
@@ -196,7 +196,7 @@ def get_cached_repos(username):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
-        SELECT id, repo_name, stars FROM Repos WHERE username = ?
+        SELECT id, repo_name, stars FROM Repos WHERE username = ? COLLATE NOCASE
     """, (username,))
     rows = cur.fetchall()
     conn.close()

@@ -3,6 +3,9 @@ import os
 import threading
 import webview
 import webbrowser
+import shutil
+import subprocess
+import sys
 
 from nerdstalker import cache
 from nerdstalker.cli import run_report
@@ -28,6 +31,47 @@ def humanize_ago(iso_str):
         return f"{hours} hour{'s' if hours != 1 else ''} ago"
     days = int(hours // 24)
     return f"{days} day{'s' if days != 1 else ''} ago"
+
+
+def install_desktop_integration():
+    try:
+        from importlib.resources import files
+
+        apps_dir = os.path.expanduser("~/.local/share/applications")
+        icons_dir = os.path.expanduser("~/.local/share/icons/hicolor/256x256/apps")
+        os.makedirs(apps_dir, exist_ok=True)
+        os.makedirs(icons_dir, exist_ok=True)
+
+        # Prefer the AppImage's own path so the launcher survives it being moved/renamed
+        exec_path = os.environ.get("APPIMAGE") or sys.executable
+
+        icon_src = str(files("nerdstalker").joinpath("assets", "icon.png"))
+        icon_dest = os.path.join(icons_dir, "nerdstalker.png")
+        shutil.copyfile(icon_src, icon_dest)
+
+        desktop_content = f"""[Desktop Entry]
+Type=Application
+Name=Nerd Stalker
+Exec={exec_path}
+Icon=nerdstalker
+Categories=Development;Utility;
+StartupWMClass=nerdstalker
+Terminal=false
+"""
+        desktop_path = os.path.join(apps_dir, "nerdstalker.desktop")
+        with open(desktop_path, "w") as f:
+            f.write(desktop_content)
+        os.chmod(desktop_path, 0o755)
+
+        # Best-effort cache refresh, safe to fail silently if these tools aren't present
+        subprocess.run(["update-desktop-database", apps_dir], capture_output=True)
+        subprocess.run(
+            ["gtk-update-icon-cache", "-f", "-t", os.path.expanduser("~/.local/share/icons/hicolor")],
+            capture_output=True,
+        )
+        print(f"Desktop integration installed, launcher points to: {exec_path}")
+    except Exception as e:
+        print(f"Desktop integration setup skipped: {e}")
 
 
 class Api:
@@ -298,8 +342,23 @@ class Api:
 
 def main():
     cache.init_db()
+    install_desktop_integration()
 
-    html_path = os.path.join(os.path.dirname(__file__), "templates", "app.html")
+    from importlib.resources import files
+
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk, GLib
+        icon_path = str(files("nerdstalker").joinpath("assets", "icon.png"))
+        print(f"Setting window icon from: {icon_path}")
+        Gtk.Window.set_default_icon_from_file(icon_path)
+        GLib.set_prgname("nerdstalker")
+        print("Icon set successfully")
+    except Exception as e:
+        print(f"Icon setup failed: {e}")
+
+    html_path = str(files("nerdstalker").joinpath("templates", "app.html"))
     home_url = f"file://{html_path}"
 
     window = webview.create_window("Nerd Stalker", home_url, width=950, height=750, zoomable=False)

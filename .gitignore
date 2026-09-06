@@ -22,3 +22,10 @@ output/
 .idea/
 .pytest_cache/
 watchlist.log
+
+# PyInstaller / AppImage build artifacts
+build/
+dist/
+AppDir/
+*.spec
+*.AppImage
