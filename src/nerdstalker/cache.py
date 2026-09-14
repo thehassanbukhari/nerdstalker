@@ -386,3 +386,24 @@ def set_setting(key, value):
     """, (key, value))
     conn.commit()
     conn.close()
+
+def delete_profile(username):
+    """Permanently remove a profile and all its cached data (repos, languages,
+    commits). Deliberately leaves the Watchlist table alone: deleting cached
+    report data is not the same as unwatching someone. If they're still on
+    the watchlist, the next scheduled check will just refetch and repopulate
+    them, worth knowing before you rely on delete to fully remove someone."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        DELETE FROM Languages WHERE repo_id IN
+        (SELECT id FROM Repos WHERE username = ? COLLATE NOCASE)
+    """, (username,))
+    cur.execute("""
+        DELETE FROM Commits WHERE repo_id IN
+        (SELECT id FROM Repos WHERE username = ? COLLATE NOCASE)
+    """, (username,))
+    cur.execute("DELETE FROM Repos WHERE username = ? COLLATE NOCASE", (username,))
+    cur.execute("DELETE FROM Users WHERE username = ? COLLATE NOCASE", (username,))
+    conn.commit()
+    conn.close()

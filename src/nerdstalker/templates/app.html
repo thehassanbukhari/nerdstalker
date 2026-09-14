@@ -170,6 +170,32 @@
     color: var(--accent-hover);
     margin-bottom: 8px;
   }
+
+  .confirm-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+  .confirm-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 24px;
+    max-width: 380px;
+    width: 90%;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .confirm-box p { color: var(--text); font-size: 14px; margin: 0 0 18px 0; line-height: 1.5; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .confirm-actions button.secondary-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 13px;
+  }
+  .confirm-actions button.secondary-btn:hover { border-color: var(--text-dim); }
 </style>
 </head>
 <body>
@@ -241,9 +267,17 @@
       <h2>All Profiles</h2>
       <button class="primary" id="compare-btn" onclick="compareSelected()" disabled>Compare Selected (0/2)</button>
     </div>
-    <table>
-      <thead><tr><th></th><th>Username</th><th>Public repos</th><th>Analyzed</th><th>Total stars</th><th>Last fetched</th></tr></thead>
-      <tbody id="all-profiles-body"><tr class="empty-row"><td colspan="6">Loading...</td></tr></tbody>
+    <table id="all-profiles-table">
+      <thead><tr>
+        <th></th>
+        <th data-sort-key="username" onclick="sortProfiles('username')" style="cursor:pointer;">Username</th>
+        <th data-sort-key="public_repos" onclick="sortProfiles('public_repos')" style="cursor:pointer;">Public repos</th>
+        <th data-sort-key="analyzed_repos" onclick="sortProfiles('analyzed_repos')" style="cursor:pointer;">Analyzed</th>
+        <th data-sort-key="total_stars" onclick="sortProfiles('total_stars')" style="cursor:pointer;">Total stars</th>
+        <th data-sort-key="fetched_at" onclick="sortProfiles('fetched_at')" style="cursor:pointer;">Last fetched</th>
+        <th></th>
+      </tr></thead>
+      <tbody id="all-profiles-body"><tr class="empty-row"><td colspan="7">Loading...</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -337,11 +371,49 @@
   </div>
 </div>
 
+<div id="confirm-overlay" class="confirm-overlay">
+  <div class="confirm-box">
+    <p id="confirm-message"></p>
+    <div class="confirm-actions">
+      <button class="secondary-btn" onclick="_resolveConfirm(false)">Cancel</button>
+      <button class="danger" id="confirm-ok-btn" onclick="_resolveConfirm(true)">Delete</button>
+    </div>
+  </div>
+</div>
+
 <script>
   let pendingReport = null;
   let checkedUsername = null;
   let selectedUnit = 'hours';
   let compareSelection = [];
+
+  let activeUsername = null;
+  let reportPollTimer = null;
+  let checkPollTimer = null;
+
+  let allProfilesData = [];
+  let profileSort = { key: 'fetched_at', dir: 'desc' };
+
+  let _confirmResolver = null;
+
+  function showConfirm(message, okLabel = 'Delete') {
+    document.getElementById('confirm-message').textContent = message;
+    document.getElementById('confirm-ok-btn').textContent = okLabel;
+    document.getElementById('confirm-overlay').style.display = 'flex';
+    return new Promise((resolve) => { _confirmResolver = resolve; });
+  }
+
+  function _resolveConfirm(result) {
+    document.getElementById('confirm-overlay').style.display = 'none';
+    if (_confirmResolver) {
+      _confirmResolver(result);
+      _confirmResolver = null;
+    }
+  }
+
+  document.getElementById('confirm-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'confirm-overlay') _resolveConfirm(false);
+  });
 
   document.addEventListener('wheel', (e) => {
     if (e.ctrlKey) e.preventDefault();
@@ -371,6 +443,12 @@
     document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
     document.getElementById('tab-' + name).classList.add('active');
     event.target.classList.add('active');
+    // Coming back to the Report tab should resync whatever's actually true
+    // for the active username, not whatever was left on screen before.
+    if (name === 'report' && activeUsername) {
+      pollCheck();
+      pollReport();
+    }
   }
 
   function currentTheme() {
@@ -393,41 +471,120 @@
     await pywebview.api.set_theme(newTheme);
   }
 
-  function updateStatus(message, isError) {
-    const status = document.getElementById('status');
-    status.textContent = message;
-    status.className = isError ? "error" : "";
-    if (isError) {
-      document.getElementById('report-btn').disabled = false;
-      document.getElementById('view-report-btn').disabled = false;
-      document.getElementById('refetch-report-btn').disabled = false;
-      document.getElementById('stop-report-btn').style.display = 'none';
+  // ---------- Backend-owned job polling (report + check) ----------
+
+  function stopPolling() {
+    if (reportPollTimer) { clearTimeout(reportPollTimer); reportPollTimer = null; }
+    if (checkPollTimer) { clearTimeout(checkPollTimer); checkPollTimer = null; }
+  }
+
+  function setActiveUsername(username) {
+    activeUsername = username;
+    stopPolling();
+    pollCheck();
+    pollReport();
+  }
+
+  async function pollCheck() {
+    if (!activeUsername) return;
+    const username = activeUsername;
+    const job = await pywebview.api.get_check_job(username);
+    if (username !== activeUsername) return; // user moved on while we awaited
+    renderCheckJob(job);
+    if (job.status === 'running') {
+      checkPollTimer = setTimeout(pollCheck, 400);
     }
   }
 
-  function onReportCancelled() {
-    updateStatus("Cancelled.", false);
-    document.getElementById('report-btn').disabled = false;
-    document.getElementById('view-report-btn').disabled = false;
-    document.getElementById('refetch-report-btn').disabled = false;
-    document.getElementById('stop-report-btn').style.display = 'none';
+  async function pollReport() {
+    if (!activeUsername) return;
+    const username = activeUsername;
+    const job = await pywebview.api.get_report_job(username);
+    if (username !== activeUsername) return;
+    renderReportJob(job);
+    if (job.status === 'running') {
+      reportPollTimer = setTimeout(pollReport, 500);
+    }
   }
 
-  function onReportReady(summary) {
-    pendingReport = summary;
+  function renderCheckJob(job) {
+    const infoEl = document.getElementById('check-info');
+    if (job.status === 'none') {
+      infoEl.textContent = '';
+      return;
+    }
+    if (job.status === 'running') {
+      infoEl.textContent = 'Checking...';
+      return;
+    }
+    if (job.status === 'error') {
+      infoEl.textContent = job.error;
+      return;
+    }
+    const info = job.info;
+    infoEl.textContent = `${info.last_fetched_relative} · ${info.analyzed_repos} repos analyzed`;
+    document.getElementById('report-btn').style.display = 'none';
+    document.getElementById('view-report-btn').style.display = 'none';
+    document.getElementById('refetch-report-btn').style.display = 'none';
+    if (info.cached) {
+      document.getElementById('view-report-btn').style.display = 'inline-block';
+      document.getElementById('refetch-report-btn').style.display = 'inline-block';
+    } else {
+      document.getElementById('report-btn').style.display = 'inline-block';
+    }
+  }
+
+  function renderReportJob(job) {
+    const statusEl = document.getElementById('status');
+    const stopBtn = document.getElementById('stop-report-btn');
+
+    if (job.status === 'none') {
+      statusEl.textContent = '';
+      statusEl.className = '';
+      stopBtn.style.display = 'none';
+      return;
+    }
+
+    if (job.status === 'running') {
+      statusEl.textContent = job.message || 'Working...';
+      statusEl.className = '';
+      stopBtn.style.display = 'inline-block';
+      document.getElementById('report-btn').disabled = true;
+      document.getElementById('view-report-btn').disabled = true;
+      document.getElementById('refetch-report-btn').disabled = true;
+      document.getElementById('preview-card').style.display = 'none';
+      return;
+    }
+
+    stopBtn.style.display = 'none';
     document.getElementById('report-btn').disabled = false;
     document.getElementById('view-report-btn').disabled = false;
     document.getElementById('refetch-report-btn').disabled = false;
-    document.getElementById('stop-report-btn').style.display = 'none';
-    updateStatus("Ready.", false);
 
-    document.getElementById('preview-avatar').src = summary.avatar_url;
-    document.getElementById('preview-name').textContent = `${summary.name} (@${summary.username})`;
-    document.getElementById('preview-stats').textContent =
-      `${summary.public_repos} public repos, ${summary.analyzed_repos} analyzed, ${summary.total_stars.toLocaleString()} total stars`;
-    document.getElementById('preview-card').style.display = 'flex';
+    if (job.status === 'cancelled') {
+      statusEl.textContent = 'Cancelled.';
+      statusEl.className = '';
+      return;
+    }
 
-    document.getElementById('check-info').textContent = `Just fetched · ${summary.analyzed_repos} repos analyzed`;
+    if (job.status === 'error') {
+      statusEl.textContent = job.error;
+      statusEl.className = 'error';
+      return;
+    }
+
+    if (job.status === 'done' && job.summary) {
+      pendingReport = job.summary;
+      statusEl.textContent = 'Ready.';
+      statusEl.className = '';
+      const summary = job.summary;
+      document.getElementById('preview-avatar').src = summary.avatar_url;
+      document.getElementById('preview-name').textContent = `${summary.name} (@${summary.username})`;
+      document.getElementById('preview-stats').textContent =
+        `${summary.public_repos} public repos, ${summary.analyzed_repos} analyzed, ${summary.total_stars.toLocaleString()} total stars`;
+      document.getElementById('preview-card').style.display = 'flex';
+      document.getElementById('check-info').textContent = `Just fetched · ${summary.analyzed_repos} repos analyzed`;
+    }
   }
 
   async function openFullReport() {
@@ -442,55 +599,31 @@
       return;
     }
     checkedUsername = username;
-    document.getElementById('check-info').textContent = "Checking...";
     document.getElementById('report-btn').style.display = 'none';
     document.getElementById('view-report-btn').style.display = 'none';
     document.getElementById('refetch-report-btn').style.display = 'none';
     pywebview.api.check_username(username);
-  }
-
-  function onCheckInfo(info) {
-    document.getElementById('check-info').textContent =
-      `${info.last_fetched_relative} · ${info.analyzed_repos} repos analyzed`;
-
-    document.getElementById('report-btn').style.display = 'none';
-    document.getElementById('view-report-btn').style.display = 'none';
-    document.getElementById('refetch-report-btn').style.display = 'none';
-
-    if (info.cached) {
-      document.getElementById('view-report-btn').style.display = 'inline-block';
-      document.getElementById('refetch-report-btn').style.display = 'inline-block';
-    } else {
-      document.getElementById('report-btn').style.display = 'inline-block';
-    }
-  }
-
-  function onCheckError(message) {
-    document.getElementById('check-info').textContent = message;
+    setActiveUsername(username);
   }
 
   async function getReport(force) {
     const input = document.getElementById('username-input');
-    const stopBtn = document.getElementById('stop-report-btn');
     const username = input.value.trim();
 
     if (!username) {
-      updateStatus("Enter a username first.", true);
+      document.getElementById('status').textContent = "Enter a username first.";
+      document.getElementById('status').className = "error";
       return;
     }
 
     document.getElementById('preview-card').style.display = 'none';
-    document.getElementById('report-btn').disabled = true;
-    document.getElementById('view-report-btn').disabled = true;
-    document.getElementById('refetch-report-btn').disabled = true;
     pendingReport = null;
-    stopBtn.style.display = 'inline-block';
-    updateStatus(force ? "Refetching..." : "Loading...", false);
     await pywebview.api.start_report(username, force);
+    setActiveUsername(username);
   }
 
   function cancelReport() {
-    pywebview.api.cancel_report();
+    if (activeUsername) pywebview.api.cancel_report(activeUsername);
   }
 
   function openProfile(username) {
@@ -622,8 +755,7 @@
   function toggleCompareSelect(username, checked) {
     if (checked) {
       if (compareSelection.length >= 2) {
-        // Uncheck the box by resetting the row's checkbox state
-        loadAllProfiles();
+        renderAllProfiles();
         return;
       }
       compareSelection.push(username);
@@ -647,32 +779,79 @@
     }
   }
 
-  async function loadAllProfiles() {
+  async function deleteProfile(username, event) {
+    event.stopPropagation();
+    const confirmed = await showConfirm(`Delete cached data for ${username}? This can't be undone.`);
+    if (!confirmed) return;
+    await pywebview.api.delete_profile(username);
+    loadAllProfiles();
+    loadRecentFetched();
+    loadRecentViewed();
+  }
+
+  function sortProfiles(key) {
+    if (profileSort.key === key) {
+      profileSort.dir = profileSort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      profileSort.key = key;
+      profileSort.dir = 'asc';
+    }
+    renderAllProfiles();
+  }
+
+  function renderAllProfiles() {
     const body = document.getElementById('all-profiles-body');
+    const { key, dir } = profileSort;
+
+    const sorted = [...allProfilesData].sort((a, b) => {
+      let av = a[key], bv = b[key];
+      if (typeof av === 'string') av = av.toLowerCase();
+      if (typeof bv === 'string') bv = bv.toLowerCase();
+      if (av < bv) return dir === 'asc' ? -1 : 1;
+      if (av > bv) return dir === 'asc' ? 1 : -1;
+      return 0;
+    });
+
+    document.querySelectorAll('#all-profiles-table th[data-sort-key]').forEach(th => {
+      const existing = th.querySelector('.sort-arrow');
+      if (existing) existing.remove();
+      if (th.dataset.sortKey === key) {
+        const arrow = document.createElement('span');
+        arrow.className = 'sort-arrow';
+        arrow.textContent = dir === 'asc' ? ' \u25B2' : ' \u25BC';
+        th.appendChild(arrow);
+      }
+    });
+
+    body.innerHTML = "";
+    if (sorted.length === 0) {
+      body.innerHTML = '<tr class="empty-row"><td colspan="7">No profiles fetched yet.</td></tr>';
+      return;
+    }
+    for (const p of sorted) {
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td><input type="checkbox" onclick="event.stopPropagation(); toggleCompareSelect('${p.username}', this.checked)"></td>
+        <td style="cursor:pointer;" onclick="openProfile('${p.username}')">${p.username}</td>
+        <td>${p.public_repos}</td>
+        <td>${p.analyzed_repos}</td>
+        <td>${p.total_stars.toLocaleString()}</td>
+        <td>${(p.fetched_at || '').replace('T',' ').slice(0,16)}</td>
+        <td><button class="danger" onclick="deleteProfile('${p.username}', event)">Delete</button></td>
+      `;
+      body.appendChild(row);
+    }
+  }
+
+  async function loadAllProfiles() {
     compareSelection = [];
     document.getElementById('compare-btn').textContent = 'Compare Selected (0/2)';
     document.getElementById('compare-btn').disabled = true;
     try {
-      const profiles = await pywebview.api.get_all_profiles();
-      body.innerHTML = "";
-      if (profiles.length === 0) {
-        body.innerHTML = '<tr class="empty-row"><td colspan="6">No profiles fetched yet.</td></tr>';
-        return;
-      }
-      for (const p of profiles) {
-        const row = document.createElement('tr');
-        row.innerHTML = `
-          <td><input type="checkbox" onclick="event.stopPropagation(); toggleCompareSelect('${p.username}', this.checked)"></td>
-          <td style="cursor:pointer;" onclick="openProfile('${p.username}')">${p.username}</td>
-          <td>${p.public_repos}</td>
-          <td>${p.analyzed_repos}</td>
-          <td>${p.total_stars.toLocaleString()}</td>
-          <td>${(p.fetched_at || '').replace('T',' ').slice(0,16)}</td>
-        `;
-        body.appendChild(row);
-      }
+      allProfilesData = await pywebview.api.get_all_profiles();
+      renderAllProfiles();
     } catch (e) {
-      body.innerHTML = '<tr class="empty-row"><td colspan="6">Could not load.</td></tr>';
+      document.getElementById('all-profiles-body').innerHTML = '<tr class="empty-row"><td colspan="7">Could not load.</td></tr>';
     }
   }
 

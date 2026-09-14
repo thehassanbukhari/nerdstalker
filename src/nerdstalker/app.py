@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from nerdstalker import cache
-from nerdstalker.cli import run_report
+from nerdstalker.report import run_report
 from nerdstalker.exceptions import NerdStalkerError, OperationCancelled
 from nerdstalker import aggregate
 from nerdstalker import render
@@ -39,11 +39,18 @@ def install_desktop_integration():
 
         apps_dir = os.path.expanduser("~/.local/share/applications")
         icons_dir = os.path.expanduser("~/.local/share/icons/hicolor/256x256/apps")
+        desktop_path = os.path.join(apps_dir, "nerdstalker.desktop")
+        exec_path = os.environ.get("APPIMAGE") or sys.executable
+
+        # Skip everything, including the two slow subprocess calls, if it's
+        # already installed and pointing at this exact binary.
+        if os.path.exists(desktop_path):
+            with open(desktop_path) as f:
+                if f"Exec={exec_path}" in f.read():
+                    return
+
         os.makedirs(apps_dir, exist_ok=True)
         os.makedirs(icons_dir, exist_ok=True)
-
-        # Prefer the AppImage's own path so the launcher survives it being moved/renamed
-        exec_path = os.environ.get("APPIMAGE") or sys.executable
 
         icon_src = str(files("nerdstalker").joinpath("assets", "icon.png"))
         icon_dest = os.path.join(icons_dir, "nerdstalker.png")
@@ -58,12 +65,10 @@ Categories=Development;Utility;
 StartupWMClass=nerdstalker
 Terminal=false
 """
-        desktop_path = os.path.join(apps_dir, "nerdstalker.desktop")
         with open(desktop_path, "w") as f:
             f.write(desktop_content)
         os.chmod(desktop_path, 0o755)
 
-        # Best-effort cache refresh, safe to fail silently if these tools aren't present
         subprocess.run(["update-desktop-database", apps_dir], capture_output=True)
         subprocess.run(
             ["gtk-update-icon-cache", "-f", "-t", os.path.expanduser("~/.local/share/icons/hicolor")],
@@ -78,12 +83,10 @@ class Api:
     def __init__(self, window, home_url):
         self.window = window
         self.home_url = home_url
-        self._report_cancel = threading.Event()
-        self._check_cancel = threading.Event()
-
-    def _push_status(self, message, error=False):
-        safe_msg = message.replace("\\", "\\\\").replace("'", "\\'")
-        self.window.evaluate_js(f"updateStatus('{safe_msg}', {str(error).lower()})")
+        self._lock = threading.Lock()
+        self._report_jobs = {}     # username -> job dict, tracks the "get full report" flow
+        self._username_checks = {} # username -> job dict, tracks the quick "Check" lookup
+        self._check_cancel = threading.Event()  # bulk watchlist check, unrelated to the above
 
     def _js_call(self, func_name, message=""):
         safe = message.replace("\\", "\\\\").replace("'", "\\'")
@@ -105,27 +108,43 @@ class Api:
         cache.set_setting("theme", theme)
         return {"success": True}
 
-    # ---------- Report ----------
+    # ---------- Report jobs (backend-owned state, keyed by username) ----------
+
+    def _set_report_job(self, username, **updates):
+        with self._lock:
+            job = self._report_jobs.setdefault(username, {})
+            job.update(updates)
 
     def start_report(self, username, force=False):
         username = username.strip()
         if not username:
-            self._push_status("Enter a username first.", error=True)
-            return {"success": True}
-        self._report_cancel.clear()
-        threading.Thread(target=self._run_report_thread, args=(username, force), daemon=True).start()
+            return {"success": False, "error": "Enter a username first."}
+
+        with self._lock:
+            existing = self._report_jobs.get(username)
+            if existing and existing.get("status") == "running":
+                return {"success": True, "already_running": True}
+
+        cancel_event = threading.Event()
+        self._set_report_job(username, status="running", message="Starting...",
+                              error=None, summary=None, cancel_event=cancel_event)
+        threading.Thread(target=self._run_report_thread, args=(username, force, cancel_event), daemon=True).start()
         return {"success": True}
 
-    def cancel_report(self):
-        self._report_cancel.set()
+    def cancel_report(self, username):
+        username = username.strip()
+        with self._lock:
+            job = self._report_jobs.get(username)
+        if job and job.get("cancel_event"):
+            job["cancel_event"].set()
         return {"success": True}
 
-    def _run_report_thread(self, username, force):
+    def _run_report_thread(self, username, force, cancel_event):
         try:
             output_path = run_report(
                 username, force=force,
-                progress_callback=lambda msg: self._push_status(msg),
-                cancel_event=self._report_cancel,
+                progress_callback=lambda msg: self._set_report_job(username, message=msg),
+                cancel_event=cancel_event,
             )
             canonical_username = os.path.basename(output_path).replace("_report.html", "")
             user = cache.get_cached_user(canonical_username)
@@ -141,11 +160,24 @@ class Api:
                 "total_stars": total_stars,
                 "output_path": output_path,
             }
-            self.window.evaluate_js(f"onReportReady({json.dumps(summary)})")
+            self._set_report_job(username, status="done", message="Ready.", summary=summary)
         except OperationCancelled:
-            self._js_call("onReportCancelled")
+            self._set_report_job(username, status="cancelled", message="Cancelled.")
         except NerdStalkerError as e:
-            self._push_status(str(e), error=True)
+            self._set_report_job(username, status="error", message=str(e), error=str(e))
+
+    def get_report_job(self, username):
+        username = username.strip()
+        with self._lock:
+            job = self._report_jobs.get(username)
+        if not job:
+            return {"status": "none"}
+        return {
+            "status": job.get("status"),
+            "message": job.get("message"),
+            "summary": job.get("summary"),
+            "error": job.get("error"),
+        }
 
     def open_report(self, path, theme):
         canonical_username = os.path.basename(path).replace("_report.html", "")
@@ -157,7 +189,7 @@ class Api:
         self.window.load_url(self.home_url)
         return {"success": True}
 
-    # ---------- Quick Check ----------
+    # ---------- Quick Check (also a backend job, keyed by username) ----------
 
     def quick_check(self, username):
         username = username.strip()
@@ -171,10 +203,16 @@ class Api:
             "analyzed_repos": len(repos),
         }
 
+    def _set_check_job(self, username, **updates):
+        with self._lock:
+            job = self._username_checks.setdefault(username, {})
+            job.update(updates)
+
     def check_username(self, username):
         username = username.strip()
         if not username:
             return {"success": True}
+        self._set_check_job(username, status="running", info=None, error=None)
         threading.Thread(target=self._check_thread, args=(username,), daemon=True).start()
         return {"success": True}
 
@@ -199,12 +237,19 @@ class Api:
                     "analyzed_repos": len(live_repos),
                     "cached": False,
                 }
-            self.window.evaluate_js(f"onCheckInfo({json.dumps(info)})")
+            self._set_check_job(username, status="done", info=info)
         except NerdStalkerError as e:
-            safe = str(e).replace("\\", "\\\\").replace("'", "\\'")
-            self.window.evaluate_js(f"onCheckError('{safe}')")
+            self._set_check_job(username, status="error", error=str(e))
 
-    # ---------- Watchlist ----------
+    def get_check_job(self, username):
+        username = username.strip()
+        with self._lock:
+            job = self._username_checks.get(username)
+        if not job:
+            return {"status": "none"}
+        return job
+
+    # ---------- Watchlist (bulk check, unaffected by the above) ----------
 
     def add_watch(self, username, interval):
         cache.add_to_watchlist(username.strip(), int(interval))
@@ -261,6 +306,10 @@ class Api:
 
     def get_all_profiles(self):
         return cache.get_all_profiles_with_meta()
+
+    def delete_profile(self, username):
+        cache.delete_profile(username.strip())
+        return {"success": True}
 
     # ---------- Repos ----------
 
@@ -365,11 +414,13 @@ def main():
     api = Api(window, home_url)
     window.expose(
         api.get_theme, api.set_theme,
-        api.start_report, api.cancel_report, api.open_report, api.go_home,
+        api.start_report, api.cancel_report, api.get_report_job,
+        api.open_report, api.go_home,
         api.add_watch, api.remove_watch, api.get_watchlist,
         api.start_check, api.cancel_check,
         api.get_recently_fetched, api.get_recently_viewed, api.get_all_profiles,
-        api.clone_repo, api.quick_check, api.check_username,
+        api.delete_profile,
+        api.clone_repo, api.quick_check, api.check_username, api.get_check_job,
         api.compare_profiles,
         api.get_github_status, api.set_github_token, api.clear_github_token,
         api.check_rate_limit, api.should_show_onboarding, api.dismiss_onboarding,

@@ -22,8 +22,7 @@ dev = [
 ]
 
 [project.scripts]
-nerdstalker = "nerdstalker.cli:main"
-nerdstalker-app = "nerdstalker.app:main"
+nerdstalker = "nerdstalker.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
