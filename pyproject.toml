@@ -28,4 +28,4 @@ nerdstalker = "nerdstalker.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-nerdstalker = ["templates/*.html"]
+nerdstalker = ["templates/*.html", "assets/*"]

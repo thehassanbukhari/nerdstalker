@@ -1,11 +1,23 @@
 import json
 import os
+import sys
 import webbrowser
 from datetime import datetime
 from importlib.resources import files
+from nerdstalker.get_asset_path import get_asset_path
+from pathlib import Path
 
 from .config import OUTPUT_DIR
 
+# Resolve output path relative to executable if packaged, or dev directory
+if getattr(sys, 'frozen', False):
+    # Location of the built nerdstalker.exe
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    # Standard Python execution in dev environment
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+OUTPUT_DIR = os.path.abspath(os.path.join(BASE_DIR, "output"))
 
 def relative_time(date_str):
     joined = datetime.strptime(date_str[:10], "%Y-%m-%d")
@@ -20,8 +32,9 @@ def relative_time(date_str):
 
 
 def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_commit_repos, rate_status, daily_commits):
-    template_path = files("nerdstalker").joinpath("templates", "report.html")
-    html = template_path.read_text(encoding="utf-8")
+    template_path = get_asset_path(os.path.join("templates", "report.html"))
+    with open(template_path, "r", encoding="utf-8") as f:
+        html = f.read()
 
     total_stars = sum(r["stars"] for r in repos)
 
@@ -55,11 +68,11 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(html)
 
-    return output_path
+    return os.path.abspath(output_path)
 
 
 def render_comparison(data_a, data_b):
-    template_path = os.path.join(os.path.dirname(__file__), "templates", "compare.html")
+    template_path = get_asset_path(os.path.join("templates", "compare.html"))
     with open(template_path, "r", encoding="utf-8") as f:
         html = f.read()
 
@@ -101,8 +114,9 @@ def render_comparison(data_a, data_b):
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(html)
 
-    return output_path
+    return os.path.abspath(output_path)
 
 
 def open_report(path):
-    webbrowser.open(f"file://{os.path.abspath(path)}")
+    file_uri = Path(os.path.abspath(path)).as_uri()
+    webbrowser.open(file_uri)

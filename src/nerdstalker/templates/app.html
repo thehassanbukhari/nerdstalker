@@ -205,7 +205,7 @@
     <h1>Nerd Stalker</h1>
     <div class="subtitle">GitHub analytics, on demand or on a schedule</div>
   </div>
-  <img src="../assets/logo.png" alt="Nerd Stalker logo" style="width:72px; height:72px; border-radius:14px;">
+  <img id="app-logo" src="" alt="Nerd Stalker logo" style="width:72px; height:72px; border-radius:14px;">
 </div>
 
 <nav>
@@ -899,6 +899,16 @@
   whenApiReady(async () => {
     const theme = await pywebview.api.get_theme();
     applyTheme(theme);
+
+    try {
+      const logoUri = await pywebview.api.get_logo_path();
+      if (logoUri) {
+        document.getElementById('app-logo').src = logoUri;
+        }
+      } catch (e) {
+      console.error("Failed to load logo", e);
+    }
+
     loadWatchlist();
     loadRecentFetched();
     loadRecentViewed();

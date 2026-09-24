@@ -14,10 +14,13 @@ from nerdstalker import aggregate
 from nerdstalker import render
 from nerdstalker import fetch
 from nerdstalker.config import GITHUB_TOKEN as ENV_GITHUB_TOKEN
+from nerdstalker.get_asset_path import get_asset_path
+from pathlib import Path
 
 
 def humanize_ago(iso_str):
     from datetime import datetime
+
     dt = datetime.fromisoformat(iso_str)
     seconds = (datetime.now() - dt).total_seconds()
 
@@ -71,7 +74,12 @@ Terminal=false
 
         subprocess.run(["update-desktop-database", apps_dir], capture_output=True)
         subprocess.run(
-            ["gtk-update-icon-cache", "-f", "-t", os.path.expanduser("~/.local/share/icons/hicolor")],
+            [
+                "gtk-update-icon-cache",
+                "-f",
+                "-t",
+                os.path.expanduser("~/.local/share/icons/hicolor"),
+            ],
             capture_output=True,
         )
         print(f"Desktop integration installed, launcher points to: {exec_path}")
@@ -84,9 +92,15 @@ class Api:
         self.window = window
         self.home_url = home_url
         self._lock = threading.Lock()
-        self._report_jobs = {}     # username -> job dict, tracks the "get full report" flow
-        self._username_checks = {} # username -> job dict, tracks the quick "Check" lookup
-        self._check_cancel = threading.Event()  # bulk watchlist check, unrelated to the above
+        self._report_jobs = (
+            {}
+        )  # username -> job dict, tracks the "get full report" flow
+        self._username_checks = (
+            {}
+        )  # username -> job dict, tracks the quick "Check" lookup
+        self._check_cancel = (
+            threading.Event()
+        )  # bulk watchlist check, unrelated to the above
 
     def _js_call(self, func_name, message=""):
         safe = message.replace("\\", "\\\\").replace("'", "\\'")
@@ -108,6 +122,13 @@ class Api:
         cache.set_setting("theme", theme)
         return {"success": True}
 
+    # ---------- Logo ----------
+
+    def get_logo_path(self):
+        logo_file = get_asset_path(os.path.join("assets", "logo.png"))
+        # Convert absolute path to a valid file URI for webview
+        return Path(logo_file).as_uri()
+
     # ---------- Report jobs (backend-owned state, keyed by username) ----------
 
     def _set_report_job(self, username, **updates):
@@ -126,9 +147,19 @@ class Api:
                 return {"success": True, "already_running": True}
 
         cancel_event = threading.Event()
-        self._set_report_job(username, status="running", message="Starting...",
-                              error=None, summary=None, cancel_event=cancel_event)
-        threading.Thread(target=self._run_report_thread, args=(username, force, cancel_event), daemon=True).start()
+        self._set_report_job(
+            username,
+            status="running",
+            message="Starting...",
+            error=None,
+            summary=None,
+            cancel_event=cancel_event,
+        )
+        threading.Thread(
+            target=self._run_report_thread,
+            args=(username, force, cancel_event),
+            daemon=True,
+        ).start()
         return {"success": True}
 
     def cancel_report(self, username):
@@ -142,11 +173,16 @@ class Api:
     def _run_report_thread(self, username, force, cancel_event):
         try:
             output_path = run_report(
-                username, force=force,
-                progress_callback=lambda msg: self._set_report_job(username, message=msg),
+                username,
+                force=force,
+                progress_callback=lambda msg: self._set_report_job(
+                    username, message=msg
+                ),
                 cancel_event=cancel_event,
             )
-            canonical_username = os.path.basename(output_path).replace("_report.html", "")
+            canonical_username = os.path.basename(output_path).replace(
+                "_report.html", ""
+            )
             user = cache.get_cached_user(canonical_username)
             repos = cache.get_cached_repos(canonical_username)
             total_stars = sum(r["stars"] for r in repos)
@@ -160,7 +196,9 @@ class Api:
                 "total_stars": total_stars,
                 "output_path": output_path,
             }
-            self._set_report_job(username, status="done", message="Ready.", summary=summary)
+            self._set_report_job(
+                username, status="done", message="Ready.", summary=summary
+            )
         except OperationCancelled:
             self._set_report_job(username, status="cancelled", message="Cancelled.")
         except NerdStalkerError as e:
@@ -180,10 +218,27 @@ class Api:
         }
 
     def open_report(self, path, theme):
-        canonical_username = os.path.basename(path).replace("_report.html", "")
-        cache.mark_profile_viewed(canonical_username)
-        self.window.load_url(f"file://{path}?theme={theme}")
-        return {"success": True}
+        try:
+            canonical_username = os.path.basename(path).replace("_report.html", "")
+            cache.mark_profile_viewed(canonical_username)
+
+            # Read the report HTML file directly from disk
+            with open(path, "r", encoding="utf-8") as f:
+                html_content = f.read()
+
+            # Inject or set the theme data attribute if needed
+            if "data-theme=" in html_content:
+                import re
+
+                html_content = re.sub(
+                    r'data-theme="[^"]*"', f'data-theme="{theme}"', html_content
+                )
+
+            # Load raw HTML directly into WebView2
+            self.window.load_html(html_content)
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     def go_home(self):
         self.window.load_url(self.home_url)
@@ -199,7 +254,11 @@ class Api:
         repos = cache.get_cached_repos(username)
         return {
             "exists": True,
-            "last_fetched_relative": humanize_ago(user["fetched_at"]) if user.get("fetched_at") else "unknown",
+            "last_fetched_relative": (
+                humanize_ago(user["fetched_at"])
+                if user.get("fetched_at")
+                else "unknown"
+            ),
             "analyzed_repos": len(repos),
         }
 
@@ -213,7 +272,9 @@ class Api:
         if not username:
             return {"success": True}
         self._set_check_job(username, status="running", info=None, error=None)
-        threading.Thread(target=self._check_thread, args=(username,), daemon=True).start()
+        threading.Thread(
+            target=self._check_thread, args=(username,), daemon=True
+        ).start()
         return {"success": True}
 
     def _check_thread(self, username):
@@ -225,7 +286,11 @@ class Api:
                 user = cache.get_cached_user(username)
                 repos = cache.get_cached_repos(username)
                 info = {
-                    "last_fetched_relative": humanize_ago(user["fetched_at"]) if user.get("fetched_at") else "unknown",
+                    "last_fetched_relative": (
+                        humanize_ago(user["fetched_at"])
+                        if user.get("fetched_at")
+                        else "unknown"
+                    ),
                     "analyzed_repos": len(repos),
                     "cached": True,
                 }
@@ -325,7 +390,12 @@ class Api:
         target_path = os.path.join(dest_dir, repo_name)
 
         try:
-            subprocess.run(["git", "clone", clone_url, target_path], check=True, capture_output=True, text=True)
+            subprocess.run(
+                ["git", "clone", clone_url, target_path],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
             return {"success": True, "path": target_path}
         except FileNotFoundError:
             return {"success": False, "error": "git is not installed or not on PATH."}
@@ -339,17 +409,41 @@ class Api:
         repos = cache.get_cached_repos(username)
         languages_by_repo = cache.get_languages_by_repo(repos)
         commits_by_repo = cache.get_commits_by_repo(repos)
-        lang_totals = aggregate.top_n_languages(aggregate.total_language_bytes(repos, languages_by_repo), n=6)
-        monthly_commits = aggregate.recent_months_only(aggregate.commits_per_month(repos, commits_by_repo), months=12)
-        return {"user": user, "repos": repos, "lang_totals": lang_totals, "monthly_commits": monthly_commits}
+        lang_totals = aggregate.top_n_languages(
+            aggregate.total_language_bytes(repos, languages_by_repo), n=6
+        )
+        monthly_commits = aggregate.recent_months_only(
+            aggregate.commits_per_month(repos, commits_by_repo), months=12
+        )
+        return {
+            "user": user,
+            "repos": repos,
+            "lang_totals": lang_totals,
+            "monthly_commits": monthly_commits,
+        }
 
     def compare_profiles(self, username_a, username_b):
         try:
             data_a = self._build_compare_data(username_a)
             data_b = self._build_compare_data(username_b)
             theme = cache.get_setting("theme", "dark")
+
+            # 1. Generate the comparison file (or raw HTML)
             output_path = render.render_comparison(data_a, data_b)
-            self.window.load_url(f"file://{output_path}?theme={theme}")
+
+            # 2. Read the generated HTML file directly
+            with open(output_path, "r", encoding="utf-8") as f:
+                html_content = f.read()
+
+            # 3. Inject the theme directly into the HTML string if needed
+            # (Assuming your template checks for theme in a script or data attribute)
+            html_content = html_content.replace(
+                'data-theme="dark"', f'data-theme="{theme}"'
+            )
+
+            # 4. Load the raw HTML directly into pywebview
+            self.window.load_html(html_content)
+
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -399,6 +493,7 @@ def main():
         import gi
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk, GLib
+
         icon_path = str(files("nerdstalker").joinpath("assets", "icon.png"))
         print(f"Setting window icon from: {icon_path}")
         Gtk.Window.set_default_icon_from_file(icon_path)
@@ -407,24 +502,43 @@ def main():
     except Exception as e:
         print(f"Icon setup failed: {e}")
 
-    html_path = str(files("nerdstalker").joinpath("templates", "app.html"))
+    html_path = get_asset_path(os.path.join("templates", "app.html"))
     home_url = f"file://{html_path}"
 
-    window = webview.create_window("Nerd Stalker", home_url, width=950, height=750, zoomable=False)
+    window = webview.create_window(
+        "Nerd Stalker", home_url, width=950, height=750, zoomable=False
+    )
     api = Api(window, home_url)
     window.expose(
-        api.get_theme, api.set_theme,
-        api.start_report, api.cancel_report, api.get_report_job,
-        api.open_report, api.go_home,
-        api.add_watch, api.remove_watch, api.get_watchlist,
-        api.start_check, api.cancel_check,
-        api.get_recently_fetched, api.get_recently_viewed, api.get_all_profiles,
+        api.get_theme,
+        api.set_theme,
+        api.start_report,
+        api.cancel_report,
+        api.get_report_job,
+        api.open_report,
+        api.go_home,
+        api.add_watch,
+        api.remove_watch,
+        api.get_watchlist,
+        api.start_check,
+        api.cancel_check,
+        api.get_recently_fetched,
+        api.get_recently_viewed,
+        api.get_all_profiles,
         api.delete_profile,
-        api.clone_repo, api.quick_check, api.check_username, api.get_check_job,
+        api.clone_repo,
+        api.quick_check,
+        api.check_username,
+        api.get_check_job,
         api.compare_profiles,
-        api.get_github_status, api.set_github_token, api.clear_github_token,
-        api.check_rate_limit, api.should_show_onboarding, api.dismiss_onboarding,
+        api.get_github_status,
+        api.set_github_token,
+        api.clear_github_token,
+        api.check_rate_limit,
+        api.should_show_onboarding,
+        api.dismiss_onboarding,
         api.open_external,
+        api.get_logo_path,
     )
 
     webview.start()
