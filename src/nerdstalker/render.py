@@ -9,15 +9,6 @@ from pathlib import Path
 
 from .config import OUTPUT_DIR
 
-# Resolve output path relative to executable if packaged, or dev directory
-if getattr(sys, 'frozen', False):
-    # Location of the built nerdstalker.exe
-    BASE_DIR = os.path.dirname(sys.executable)
-else:
-    # Standard Python execution in dev environment
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-OUTPUT_DIR = os.path.abspath(os.path.join(BASE_DIR, "output"))
 
 def relative_time(date_str):
     joined = datetime.strptime(date_str[:10], "%Y-%m-%d")
