@@ -217,31 +217,24 @@ class Api:
             "error": job.get("error"),
         }
 
+    def _navigate(self, url):
+        # Navigating inside an API call destroys the page before pywebview can
+        # deliver the return value to it, which raises a JavascriptException in
+        # a worker thread. Defer the navigation until the call has returned.
+        threading.Timer(0.05, self.window.load_url, args=(url,)).start()
+
     def open_report(self, path, theme):
         try:
             canonical_username = os.path.basename(path).replace("_report.html", "")
             cache.mark_profile_viewed(canonical_username)
-
-            # Read the report HTML file directly from disk
-            with open(path, "r", encoding="utf-8") as f:
-                html_content = f.read()
-
-            # Inject or set the theme data attribute if needed
-            if "data-theme=" in html_content:
-                import re
-
-                html_content = re.sub(
-                    r'data-theme="[^"]*"', f'data-theme="{theme}"', html_content
-                )
-
-            # Load raw HTML directly into WebView2
-            self.window.load_html(html_content)
+            theme = "light" if theme == "light" else "dark"
+            self._navigate(Path(path).resolve().as_uri() + f"?theme={theme}")
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def go_home(self):
-        self.window.load_url(self.home_url)
+        self._navigate(self.home_url)
         return {"success": True}
 
     # ---------- Quick Check (also a backend job, keyed by username) ----------
@@ -430,20 +423,8 @@ class Api:
 
             # 1. Generate the comparison file (or raw HTML)
             output_path = render.render_comparison(data_a, data_b)
-
-            # 2. Read the generated HTML file directly
-            with open(output_path, "r", encoding="utf-8") as f:
-                html_content = f.read()
-
-            # 3. Inject the theme directly into the HTML string if needed
-            # (Assuming your template checks for theme in a script or data attribute)
-            html_content = html_content.replace(
-                'data-theme="dark"', f'data-theme="{theme}"'
-            )
-
-            # 4. Load the raw HTML directly into pywebview
-            self.window.load_html(html_content)
-
+            theme = "light" if theme == "light" else "dark"
+            self._navigate(Path(output_path).resolve().as_uri() + f"?theme={theme}")
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -503,7 +484,7 @@ def main():
         print(f"Icon setup failed: {e}")
 
     html_path = get_asset_path(os.path.join("templates", "app.html"))
-    home_url = f"file://{html_path}"
+    home_url = Path(html_path).as_uri()
 
     window = webview.create_window(
         "Nerd Stalker", home_url, width=950, height=750, zoomable=False
