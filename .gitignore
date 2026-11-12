@@ -29,3 +29,6 @@ dist/
 AppDir/
 *.spec
 *.AppImage
+
+dump.sh
+AGENTS.md
