@@ -13,7 +13,7 @@ LIB="${STAGE}/usr/lib/nerdstalker"
 
 rm -rf build/deb
 mkdir -p "${LIB}" "${STAGE}/DEBIAN" "${STAGE}/usr/bin" \
-         "${STAGE}/usr/share/applications" "${STAGE}/usr/share/pixmaps" \
+         "${STAGE}/usr/share/applications" "${STAGE}/usr/share/icons/hicolor/256x256/apps" \
          "${STAGE}/usr/share/doc/nerdstalker" dist
 
 # 1. pinned third party dependencies, then the app itself, no dependency resolution
@@ -44,12 +44,12 @@ Name=Nerd Stalker
 Comment=GitHub analytics dashboard
 Exec=nerdstalker
 Icon=nerdstalker
-Categories=Development;Utility;
+Categories=Development;
 StartupWMClass=nerdstalker
 Terminal=false
 DESKTOP
 
-cp src/nerdstalker/assets/icon.png "${STAGE}/usr/share/pixmaps/nerdstalker.png"
+cp src/nerdstalker/assets/icon.png "${STAGE}/usr/share/icons/hicolor/256x256/apps/nerdstalker.png"
 cp LICENSE "${STAGE}/usr/share/doc/nerdstalker/copyright"
 
 # 4. package metadata and maintainer scripts
