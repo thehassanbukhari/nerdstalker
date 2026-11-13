@@ -44,7 +44,11 @@ def install_desktop_integration():
         apps_dir = os.path.expanduser("~/.local/share/applications")
         icons_dir = os.path.expanduser("~/.local/share/icons/hicolor/256x256/apps")
         desktop_path = os.path.join(apps_dir, "nerdstalker.desktop")
-        exec_path = os.environ.get("APPIMAGE") or sys.executable
+        exec_path = os.environ.get("APPIMAGE")
+        if not exec_path or not sys.platform.startswith("linux"):
+            # Only self install for AppImage runs on Linux. Packaged installs
+            # ship their own launcher, and dev runs must not write one.
+            return
 
         # Skip everything, including the two slow subprocess calls, if it's
         # already installed and pointing at this exact binary.
