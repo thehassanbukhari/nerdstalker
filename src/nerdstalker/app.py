@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+import traceback
 import webview
 import webbrowser
 import shutil
@@ -203,6 +204,10 @@ class Api:
             self._set_report_job(username, status="cancelled", message="Cancelled.")
         except NerdStalkerError as e:
             self._set_report_job(username, status="error", message=str(e), error=str(e))
+        except Exception as e:
+            traceback.print_exc()
+            msg = f"Unexpected error: {e}"
+            self._set_report_job(username, status="error", message=msg, error=msg)
 
     def get_report_job(self, username):
         username = username.strip()
@@ -298,6 +303,9 @@ class Api:
             self._set_check_job(username, status="done", info=info)
         except NerdStalkerError as e:
             self._set_check_job(username, status="error", error=str(e))
+        except Exception as e:
+            traceback.print_exc()
+            self._set_check_job(username, status="error", error=f"Unexpected error: {e}")
 
     def get_check_job(self, username):
         username = username.strip()
@@ -351,6 +359,9 @@ class Api:
                 return
             except NerdStalkerError as e:
                 self._js_call("onCheckProgress", f"Skipped {username}: {e}")
+            except Exception as e:
+                traceback.print_exc()
+                self._js_call("onCheckProgress", f"Skipped {username}: unexpected error ({e})")
 
         self._js_call("onCheckDone", f"Checked {checked} account(s).")
 
