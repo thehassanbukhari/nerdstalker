@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install -e . pytest
+          python -m pytest -q
+
+      - name: Build .deb
+        run: ./packaging/linux/build_deb.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb
+
+  smoke-linux:
+    needs: build-deb
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", pre: "" }
+          - { image: "ubuntu:22.04", pre: "gir1.2-webkit2-4.0" }
+          - { image: "ubuntu:24.04", pre: "" }
+          - { image: "debian:12", pre: "" }
+          - { image: "debian:12", pre: "gir1.2-webkit2-4.0" }
+          - { image: "debian:13", pre: "" }
+    name: smoke ${{ matrix.image }} ${{ matrix.pre }}
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: .
+
+      - name: Install package from a clean image
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          PRE: ${{ matrix.pre }}
+        run: |
+          apt-get update
+          if [ -n "$PRE" ]; then apt-get install -y $PRE; fi
+          apt-get install -y ./nerdstalker_*_all.deb xvfb xauth
+          dpkg -l | grep -E "gir1.2-webkit2|libwebkit2gtk" || true
+
+      - name: Smoke test, page must load and the JS bridge must answer
+        env:
+          NERDSTALKER_SMOKE_TEST: "1"
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "1"
+        run: timeout 120 xvfb-run -a /usr/bin/nerdstalker

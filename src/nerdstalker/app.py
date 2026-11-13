@@ -479,6 +479,42 @@ class Api:
         return {"success": True}
 
 
+def _smoke_test(window):
+    """CI hook (NERDSTALKER_SMOKE_TEST=1): prove the page loads and the Python to JS
+    bridge answers, report the WebKit version, then exit with a status code."""
+    import time
+
+    code = 1
+    try:
+        try:
+            import gi
+            from gi.repository import WebKit2
+
+            print(f"SMOKE: WebKit2 typelib {WebKit2._version}", flush=True)
+        except Exception as e:
+            print(f"SMOKE: could not read WebKit version: {e}", flush=True)
+
+        check = (
+            "Boolean(window.pywebview && window.pywebview.api && "
+            "window.pywebview.api.get_theme && document.getElementById('app-logo'))"
+        )
+        for _ in range(60):
+            try:
+                if window.evaluate_js(check) is True:
+                    code = 0
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
+        print("SMOKE: " + ("OK, page loaded and JS bridge answered" if code == 0 else "FAILED, page or bridge not ready"), flush=True)
+    finally:
+        try:
+            window.destroy()
+        except Exception:
+            pass
+        os._exit(code)
+
+
 def main():
     cache.init_db()
     install_desktop_integration()
@@ -537,7 +573,8 @@ def main():
         api.get_logo_path,
     )
 
-    webview.start()
+    smoke = os.environ.get("NERDSTALKER_SMOKE_TEST") == "1"
+    webview.start(_smoke_test, window) if smoke else webview.start()
 
 
 if __name__ == "__main__":
