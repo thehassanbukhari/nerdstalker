@@ -1,4 +1,6 @@
 import json
+import re
+from html import escape as html_escape
 import os
 import sys
 import webbrowser
@@ -22,6 +24,37 @@ def relative_time(date_str):
     return f"{days} day{'s' if days != 1 else ''} ago"
 
 
+_PLACEHOLDER = re.compile(r"__[A-Z][A-Z_]*__")
+
+
+def _script_safe(json_text):
+    """Make JSON safe to embed inside a <script> block."""
+    return (
+        json_text.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def _substitute(html, replacements):
+    """Single pass placeholder fill. Values are escaped for where they land and
+    inserted text is never scanned again, so data cannot inject markup or
+    other placeholders. Keys ending in _JSON__ hold JSON for script blocks."""
+
+    def pick(match):
+        key = match.group(0)
+        if key not in replacements:
+            return key
+        value = replacements[key]
+        if key.endswith("_JSON__"):
+            return _script_safe(value)
+        return html_escape(str(value), quote=True)
+
+    return _PLACEHOLDER.sub(pick, html)
+
+
 def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_commit_repos, rate_status, daily_commits):
     template_path = get_asset_path(os.path.join("templates", "report.html"))
     with open(template_path, "r", encoding="utf-8") as f:
@@ -32,6 +65,7 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
     replacements = {
         "__USER_NAME__": user["name"],
         "__USERNAME__": user["username"],
+        "__USERNAME_JSON__": json.dumps(user["username"]),
         "__AVATAR_URL__": user["avatar_url"],
         "__PROFILE_URL__": f"https://github.com/{user['username']}",
         "__JOINED_AT__": user["joined_at"][:10],
@@ -50,8 +84,7 @@ def render_report(user, repos, lang_totals, monthly_commits, top_repos, top_comm
         "__DAILY_COMMITS_JSON__": json.dumps(daily_commits),
     }
 
-    for placeholder, value in replacements.items():
-        html = html.replace(placeholder, value)
+    html = _substitute(html, replacements)
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     output_path = os.path.join(OUTPUT_DIR, f"{user['username']}_report.html")
@@ -83,6 +116,7 @@ def render_comparison(data_a, data_b):
     b = summarize(data_b)
 
     replacements = {
+        "__A_USERNAME_JSON__": json.dumps(a["username"]), "__B_USERNAME_JSON__": json.dumps(b["username"]),
         "__A_NAME__": a["name"], "__A_USERNAME__": a["username"], "__A_AVATAR__": a["avatar_url"],
         "__A_PUBLIC_REPOS__": str(a["public_repos"]), "__A_ANALYZED__": str(a["analyzed_repos"]),
         "__A_STARS__": f"{a['total_stars']:,}", "__A_FOLLOWERS__": f"{a['followers']:,}",
@@ -96,8 +130,7 @@ def render_comparison(data_a, data_b):
         "__GENERATED_AT__": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
 
-    for placeholder, value in replacements.items():
-        html = html.replace(placeholder, value)
+    html = _substitute(html, replacements)
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     output_path = os.path.join(OUTPUT_DIR, f"compare_{a['username']}_vs_{b['username']}.html")

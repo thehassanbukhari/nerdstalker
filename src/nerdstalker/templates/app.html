@@ -396,6 +396,17 @@
 
   let _confirmResolver = null;
 
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  // JS string literal that is safe inside a double quoted HTML attribute
+  function jsq(value) {
+    return esc(JSON.stringify(String(value ?? '')));
+  }
+
   function showConfirm(message, okLabel = 'Delete') {
     document.getElementById('confirm-message').textContent = message;
     document.getElementById('confirm-ok-btn').textContent = okLabel;
@@ -706,10 +717,10 @@
       for (const entry of entries) {
         const row = document.createElement('tr');
         row.innerHTML = `
-          <td>${entry.username}</td>
+          <td>${esc(entry.username)}</td>
           <td>${formatInterval(entry.interval_hours)}</td>
           <td>${entry.last_checked_at || 'never'}</td>
-          <td><button class="danger" onclick="removeWatch('${entry.username}')">Remove</button></td>
+          <td><button class="danger" onclick="removeWatch(${jsq(entry.username)})">Remove</button></td>
         `;
         body.appendChild(row);
       }
@@ -729,7 +740,7 @@
       const chip = document.createElement('div');
       chip.className = 'profile-chip';
       chip.onclick = () => openProfile(p.username);
-      chip.innerHTML = `<img src="${p.avatar_url}" alt="" loading="lazy" onerror="this.style.display='none'"><span>${p.name || p.username}</span>`;
+      chip.innerHTML = `<img src="${esc(p.avatar_url)}" alt="" loading="lazy" onerror="this.style.display='none'"><span>${esc(p.name || p.username)}</span>`;
       container.appendChild(chip);
     }
   }
@@ -831,13 +842,13 @@
     for (const p of sorted) {
       const row = document.createElement('tr');
       row.innerHTML = `
-        <td><input type="checkbox" onclick="event.stopPropagation(); toggleCompareSelect('${p.username}', this.checked)"></td>
-        <td style="cursor:pointer;" onclick="openProfile('${p.username}')">${p.username}</td>
+        <td><input type="checkbox" onclick="event.stopPropagation(); toggleCompareSelect(${jsq(p.username)}, this.checked)"></td>
+        <td style="cursor:pointer;" onclick="openProfile(${jsq(p.username)})">${esc(p.username)}</td>
         <td>${p.public_repos}</td>
         <td>${p.analyzed_repos}</td>
         <td>${p.total_stars.toLocaleString()}</td>
         <td>${(p.fetched_at || '').replace('T',' ').slice(0,16)}</td>
-        <td><button class="danger" onclick="deleteProfile('${p.username}', event)">Delete</button></td>
+        <td><button class="danger" onclick="deleteProfile(${jsq(p.username)}, event)">Delete</button></td>
       `;
       body.appendChild(row);
     }

@@ -156,12 +156,12 @@
       labels: allMonths,
       datasets: [
         {
-          label: '__A_USERNAME__',
+          label: __A_USERNAME_JSON__,
           data: allMonths.map(m => commitsA[m] || 0),
           borderColor: '#58a6ff', backgroundColor: 'rgba(88,166,255,0.08)', fill: true, tension: 0.25
         },
         {
-          label: '__B_USERNAME__',
+          label: __B_USERNAME_JSON__,
           data: allMonths.map(m => commitsB[m] || 0),
           borderColor: '#a371f7', backgroundColor: 'rgba(163,113,247,0.08)', fill: true, tension: 0.25
         }
