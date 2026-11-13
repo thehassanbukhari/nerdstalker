@@ -295,11 +295,15 @@ def get_commits_by_repo(repos):
 def add_to_watchlist(username, interval_hours=24):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO Watchlist (username, check_interval_hours, last_checked_at, added_at)
-        VALUES (?, ?, NULL, ?)
-        ON CONFLICT(username) DO UPDATE SET check_interval_hours=excluded.check_interval_hours
-    """, (username, interval_hours, datetime.now().isoformat()))
+    cur.execute(
+        "UPDATE Watchlist SET check_interval_hours = ? WHERE username = ? COLLATE NOCASE",
+        (interval_hours, username),
+    )
+    if cur.rowcount == 0:
+        cur.execute("""
+            INSERT INTO Watchlist (username, check_interval_hours, last_checked_at, added_at)
+            VALUES (?, ?, NULL, ?)
+        """, (username, interval_hours, datetime.now().isoformat()))
     conn.commit()
     conn.close()
 
@@ -307,7 +311,7 @@ def add_to_watchlist(username, interval_hours=24):
 def remove_from_watchlist(username):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("DELETE FROM Watchlist WHERE username = ?", (username,))
+    cur.execute("DELETE FROM Watchlist WHERE username = ? COLLATE NOCASE", (username,))
     conn.commit()
     conn.close()
 
@@ -328,7 +332,7 @@ def mark_watchlist_checked(username):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
-        UPDATE Watchlist SET last_checked_at = ? WHERE username = ?
+        UPDATE Watchlist SET last_checked_at = ? WHERE username = ? COLLATE NOCASE
     """, (datetime.now().isoformat(), username))
     conn.commit()
     conn.close()
@@ -368,7 +372,7 @@ def get_all_cached_users():
 def mark_profile_viewed(username):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("UPDATE Users SET last_viewed_at = ? WHERE username = ?", (datetime.now().isoformat(), username))
+    cur.execute("UPDATE Users SET last_viewed_at = ? WHERE username = ? COLLATE NOCASE", (datetime.now().isoformat(), username))
     conn.commit()
     conn.close()
 
