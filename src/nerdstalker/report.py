@@ -28,12 +28,13 @@ def fetch_and_store(username, progress_callback=None, cancel_event=None):
     user = fetch.get_user(username)
     canonical_username = user["username"]
 
-    cache.upsert_user(**user)
-    cache.clear_user_data(canonical_username)
-
     notify("Fetching repository list...")
     repos = fetch.get_repos(canonical_username)
 
+    # Collect everything in memory first. The cache is only touched after every
+    # request has succeeded, so a cancel, network error or rate limit never
+    # leaves a half fetched profile marked as fresh.
+    collected = []
     total = len(repos)
     for i, repo in enumerate(repos, start=1):
         if cancel_event and cancel_event.is_set():
@@ -41,13 +42,12 @@ def fetch_and_store(username, progress_callback=None, cancel_event=None):
             raise OperationCancelled("Fetch cancelled by user.")
 
         notify(f"Fetching {repo['name']} ({i}/{total})...")
-        cache.insert_repo(repo["id"], canonical_username, repo["name"], repo["stars"])
         languages = fetch.get_languages(canonical_username, repo["name"])
-        if languages:
-            cache.insert_languages(repo["id"], languages)
         commit_dates = fetch.get_commit_dates(canonical_username, repo["name"])
-        if commit_dates:
-            cache.insert_commits(repo["id"], commit_dates)
+        collected.append((repo, languages, commit_dates))
+
+    notify("Saving to cache...")
+    cache.replace_user_data(user, collected)
     return user, repos
 
 

@@ -133,6 +133,60 @@ def clear_user_data(username):
     conn.close()
 
 
+def replace_user_data(user, collected):
+    """Replace a user's profile, repos, languages and commits in ONE transaction.
+
+    collected is a list of (repo, languages_dict, commit_dates) tuples. Either
+    everything is written or nothing is, so a failure never leaves a half
+    cached profile behind.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        username = user["username"]
+        cur.execute("""
+            INSERT INTO Users (username, name, avatar_url, joined_at, public_repos, followers, fetched_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+                name=excluded.name,
+                avatar_url=excluded.avatar_url,
+                joined_at=excluded.joined_at,
+                public_repos=excluded.public_repos,
+                followers=excluded.followers,
+                fetched_at=excluded.fetched_at
+        """, (username, user["name"], user["avatar_url"], user["joined_at"],
+              user["public_repos"], user.get("followers", 0), datetime.now().isoformat()))
+        cur.execute("""
+            DELETE FROM Languages WHERE repo_id IN
+            (SELECT id FROM Repos WHERE username = ?)
+        """, (username,))
+        cur.execute("""
+            DELETE FROM Commits WHERE repo_id IN
+            (SELECT id FROM Repos WHERE username = ?)
+        """, (username,))
+        cur.execute("DELETE FROM Repos WHERE username = ?", (username,))
+        now = datetime.now().isoformat()
+        for repo, languages, commit_dates in collected:
+            cur.execute("""
+                INSERT OR REPLACE INTO Repos (id, username, repo_name, stars, fetched_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (repo["id"], username, repo["name"], repo["stars"], now))
+            if languages:
+                cur.executemany(
+                    "INSERT INTO Languages (repo_id, language, bytes) VALUES (?, ?, ?)",
+                    [(repo["id"], lang, n) for lang, n in languages.items()])
+            if commit_dates:
+                cur.executemany(
+                    "INSERT INTO Commits (repo_id, commit_date) VALUES (?, ?)",
+                    [(repo["id"], d) for d in commit_dates])
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def insert_repo(repo_id, username, repo_name, stars):
     conn = get_connection()
     cur = conn.cursor()
