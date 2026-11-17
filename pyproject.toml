@@ -1,17 +1,18 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "nerdstalker"
-version = "0.1.0"
+version = "0.1.1"
 description = "Turn a GitHub username into a personal analytics dashboard"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 dependencies = [
-    "requests>=2.31.0",
-    "pywebview>=5.0",
+    "requests>=2.25.0",
+    "pywebview>=6.0",
     "darkdetect>=0.8.0",
 ]
 
