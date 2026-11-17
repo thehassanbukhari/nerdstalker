@@ -1,7 +1,7 @@
 import json
 import os
 import threading
-import traceback
+import logging
 import webview
 import webbrowser
 import shutil
@@ -17,6 +17,9 @@ from nerdstalker import fetch
 from nerdstalker.config import GITHUB_TOKEN as ENV_GITHUB_TOKEN
 from nerdstalker.get_asset_path import get_asset_path
 from pathlib import Path
+from nerdstalker.logs import LOG_PATH, setup_logging, show_fatal_error
+
+log = logging.getLogger("nerdstalker")
 
 
 def humanize_ago(iso_str):
@@ -209,7 +212,7 @@ class Api:
         except NerdStalkerError as e:
             self._set_report_job(username, status="error", message=str(e), error=str(e))
         except Exception as e:
-            traceback.print_exc()
+            log.exception("Unexpected error in worker thread")
             msg = f"Unexpected error: {e}"
             self._set_report_job(username, status="error", message=msg, error=msg)
 
@@ -308,7 +311,7 @@ class Api:
         except NerdStalkerError as e:
             self._set_check_job(username, status="error", error=str(e))
         except Exception as e:
-            traceback.print_exc()
+            log.exception("Unexpected error in worker thread")
             self._set_check_job(username, status="error", error=f"Unexpected error: {e}")
 
     def get_check_job(self, username):
@@ -364,7 +367,7 @@ class Api:
             except NerdStalkerError as e:
                 self._js_call("onCheckProgress", f"Skipped {username}: {e}")
             except Exception as e:
-                traceback.print_exc()
+                log.exception("Unexpected error in worker thread")
                 self._js_call("onCheckProgress", f"Skipped {username}: unexpected error ({e})")
 
         self._js_call("onCheckDone", f"Checked {checked} account(s).")
@@ -523,6 +526,8 @@ def _smoke_test(window):
 
 
 def main():
+    setup_logging()
+    log.info("Starting Nerd Stalker on %s, Python %s", sys.platform, sys.version.split()[0])
     cache.init_db()
     install_desktop_integration()
 
@@ -581,7 +586,18 @@ def main():
     )
 
     smoke = os.environ.get("NERDSTALKER_SMOKE_TEST") == "1"
-    webview.start(_smoke_test, window) if smoke else webview.start()
+    try:
+        webview.start(_smoke_test, window) if smoke else webview.start()
+    except Exception as e:
+        log.exception("The window failed to start")
+        show_fatal_error(
+            "Nerd Stalker could not start",
+            f"The window could not be created: {e}\n\n"
+            f"Details were saved to:\n{LOG_PATH}\n\n"
+            "On Windows this usually means the Microsoft WebView2 Runtime is missing or damaged. "
+            "Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start the app again.",
+        )
+        sys.exit(1)
 
 
 if __name__ == "__main__":
