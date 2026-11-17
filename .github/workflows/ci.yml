@@ -70,3 +70,50 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           NO_AT_BRIDGE: "1"
         run: timeout 120 xvfb-run -a /usr/bin/nerdstalker
+
+  build-windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    name: windows build and smoke ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install . pyinstaller pytest
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+      - name: Build with PyInstaller
+        run: pyinstaller --noconfirm --clean --distpath dist-win --workpath build-win packaging/windows/nerdstalker.spec
+
+      - name: Smoke test the built exe
+        shell: pwsh
+        env:
+          NERDSTALKER_SMOKE_TEST: "1"
+          NERDSTALKER_SMOKE_OUT: ${{ github.workspace }}\smoke.txt
+        run: |
+          $p = Start-Process -FilePath "dist-win\nerdstalker\nerdstalker.exe" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); Write-Host "TIMEOUT"; exit 1 }
+          if (Test-Path smoke.txt) { Get-Content smoke.txt } else { Write-Host "no smoke output file" }
+          Write-Host "exit code: $($p.ExitCode)"
+          exit $p.ExitCode
+
+      - name: Zip the build
+        shell: pwsh
+        run: Compress-Archive -Path dist-win\nerdstalker -DestinationPath nerdstalker-windows-portable.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-${{ matrix.os }}
+          path: nerdstalker-windows-portable.zip

@@ -32,3 +32,5 @@ AppDir/
 
 dump.sh
 AGENTS.md
+
+!packaging/windows/nerdstalker.spec

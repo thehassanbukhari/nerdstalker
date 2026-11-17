@@ -485,20 +485,27 @@ def _smoke_test(window):
     import time
 
     code = 1
+
+    def say(msg, flush=True):
+        print(msg, flush=flush)
+        out = os.environ.get("NERDSTALKER_SMOKE_OUT")
+        if out:
+            with open(out, "a", encoding="utf-8") as f:
+                f.write(msg + "\n")
     try:
         try:
             import gi
             from gi.repository import WebKit2
 
-            print(f"SMOKE: WebKit2 typelib {WebKit2._version}", flush=True)
+            say(f"SMOKE: WebKit2 typelib {WebKit2._version}", flush=True)
         except Exception as e:
-            print(f"SMOKE: could not read WebKit version: {e}", flush=True)
+            say(f"SMOKE: could not read WebKit version: {e}", flush=True)
 
         check = (
             "Boolean(window.pywebview && window.pywebview.api && "
             "window.pywebview.api.get_theme && document.getElementById('app-logo'))"
         )
-        for _ in range(60):
+        for _ in range(120):
             try:
                 if window.evaluate_js(check) is True:
                     code = 0
@@ -506,7 +513,7 @@ def _smoke_test(window):
             except Exception:
                 pass
             time.sleep(0.5)
-        print("SMOKE: " + ("OK, page loaded and JS bridge answered" if code == 0 else "FAILED, page or bridge not ready"), flush=True)
+        say("SMOKE: " + ("OK, page loaded and JS bridge answered" if code == 0 else "FAILED, page or bridge not ready"), flush=True)
     finally:
         try:
             window.destroy()
