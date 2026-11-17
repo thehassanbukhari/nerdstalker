@@ -125,7 +125,16 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          $iscc = (Get-ChildItem "C:\Program Files (x86)\Inno Setup *", "C:\Program Files\Inno Setup *" -Filter ISCC.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $iscc = Get-ChildItem "C:\Program Files (x86)", "C:\Program Files" -Directory -Filter "Inno Setup*" -ErrorAction SilentlyContinue |
+              ForEach-Object { Join-Path $_.FullName "ISCC.exe" } |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          Write-Host "ISCC: $iscc"
+          if (-not $iscc) {
+            Get-ChildItem "C:\Program Files*", "C:\ProgramData\chocolatey\bin" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Inno|ISCC" } | Format-List FullName
+          }
           if (-not $iscc) { throw "ISCC.exe not found" }
           $version = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
           & $iscc "/DAppVersion=$version" packaging\windows\installer.iss
