@@ -34,3 +34,8 @@ dump.sh
 AGENTS.md
 
 !packaging/windows/nerdstalker.spec
+
+dist-win/
+build-win/
+dist-installer/
+packaging/windows/MicrosoftEdgeWebview2Setup.exe

@@ -98,16 +98,7 @@ jobs:
 
       - name: Smoke test the built exe
         shell: pwsh
-        env:
-          NERDSTALKER_SMOKE_TEST: "1"
-          NERDSTALKER_SMOKE_OUT: ${{ github.workspace }}\smoke.txt
-        run: |
-          $p = Start-Process -FilePath "dist-win\nerdstalker\nerdstalker.exe" -PassThru
-          $null = $p.Handle
-          if (-not $p.WaitForExit(150000)) { $p.Kill(); Write-Host "TIMEOUT"; exit 1 }
-          if (Test-Path smoke.txt) { Get-Content smoke.txt } else { Write-Host "no smoke output file" }
-          Write-Host "exit code: $($p.ExitCode)"
-          exit $p.ExitCode
+        run: ./packaging/windows/smoke.ps1 -Exe dist-win\nerdstalker\nerdstalker.exe
 
       - name: Zip the build
         shell: pwsh
@@ -117,3 +108,35 @@ jobs:
         with:
           name: windows-portable-${{ matrix.os }}
           path: nerdstalker-windows-portable.zip
+
+      - name: Download WebView2 bootstrapper
+        shell: pwsh
+        run: |
+          $dest = "packaging\windows\MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $dest
+          $sig = Get-AuthenticodeSignature $dest
+          Write-Host "size: $((Get-Item $dest).Length) signature: $($sig.Status) signer: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Microsoft") { throw "bootstrapper signature check failed" }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-ChildItem "C:\Program Files (x86)\Inno Setup *", "C:\Program Files\Inno Setup *" -Filter ISCC.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          $version = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-ChildItem dist-installer
+
+      - name: Test installer, silent install then smoke test then uninstall
+        shell: pwsh
+        run: ./packaging/windows/test_installer.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ matrix.os }}
+          path: dist-installer/*.exe
