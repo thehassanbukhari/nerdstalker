@@ -408,6 +408,7 @@ class Api:
         try:
             subprocess.run(
                 ["git", "clone", clone_url, target_path],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 check=True,
                 capture_output=True,
                 text=True,
