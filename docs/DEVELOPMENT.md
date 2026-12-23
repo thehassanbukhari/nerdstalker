@@ -90,7 +90,7 @@ CI cannot test a Windows 10 machine without WebView2 installed. That case needs 
 
 1. Bump `version` in `pyproject.toml` and commit.
 2. Tag and push: `git tag -a v<version> -m "..."` then `git push origin v<version>`
-3. `.github/workflows/release.yml` checks that the tag matches the package version, reruns the full CI, and publishes a pre-release with the `.deb`, the Windows installer and `SHA256SUMS.txt`.
+3. `.github/workflows/release.yml` checks that the tag matches the package version, reruns the full CI, and publishes it as the latest release with the `.deb`, the Windows installer and `SHA256SUMS.txt`.
 
 ## Known limitations
 

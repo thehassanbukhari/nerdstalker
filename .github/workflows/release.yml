@@ -48,4 +48,4 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "Nerd Stalker ${GITHUB_REF_NAME}" \
             --generate-notes \
-            --prerelease
+            --latest
