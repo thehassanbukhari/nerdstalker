@@ -240,7 +240,7 @@ class Api:
             canonical_username = os.path.basename(path).replace("_report.html", "")
             cache.mark_profile_viewed(canonical_username)
             theme = "light" if theme == "light" else "dark"
-            self._navigate(Path(path).resolve().as_uri() + f"?theme={theme}")
+            self._navigate(Path(path).resolve().as_uri() + f"#theme={theme}")
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -442,7 +442,7 @@ class Api:
             # 1. Generate the comparison file (or raw HTML)
             output_path = render.render_comparison(data_a, data_b)
             theme = "light" if theme == "light" else "dark"
-            self._navigate(Path(output_path).resolve().as_uri() + f"?theme={theme}")
+            self._navigate(Path(output_path).resolve().as_uri() + f"#theme={theme}")
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -517,6 +517,30 @@ def _smoke_test(window):
                 pass
             time.sleep(0.5)
         say("SMOKE: " + ("OK, page loaded and JS bridge answered" if code == 0 else "FAILED, page or bridge not ready"), flush=True)
+        if code == 0:
+            code = 1
+            user = {
+                "name": "Smoke Test",
+                "username": "nerdstalker-smoke",
+                "avatar_url": "",
+                "joined_at": "2020-01-01T00:00:00Z",
+                "public_repos": 0,
+            }
+            report = render.render_report(user, [], {}, {}, [], [], "", {})
+            try:
+                Api(window, "").open_report(report, "light")
+                check = "Boolean(document.body && document.body.classList.contains('light'))"
+                for _ in range(60):
+                    time.sleep(0.5)
+                    try:
+                        if window.evaluate_js(check) is True:
+                            code = 0
+                            break
+                    except Exception:
+                        pass
+            finally:
+                os.remove(report)
+            say("SMOKE: " + ("OK, report opened with its theme" if code == 0 else "FAILED, report did not open"))
     finally:
         try:
             window.destroy()

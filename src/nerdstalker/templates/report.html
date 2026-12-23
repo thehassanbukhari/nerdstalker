@@ -208,7 +208,7 @@
   });
 
   // Apply theme from URL query param before drawing anything, so charts pick up the right colors
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(window.location.hash.slice(1));
   const isLight = params.get('theme') === 'light';
   if (isLight) {
     document.body.classList.add('light');
