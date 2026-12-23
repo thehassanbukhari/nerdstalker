@@ -71,7 +71,7 @@ pyinstaller --noconfirm --clean --distpath dist-win --workpath build-win packagi
 The installer needs Inno Setup 6 and Microsoft's WebView2 bootstrapper saved as `packaging\windows\MicrosoftEdgeWebview2Setup.exe` (download it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and check its signature):
 
 ```powershell
-ISCC.exe /DAppVersion=0.1.1 packaging\windows\installer.iss
+ISCC.exe /DAppVersion=0.1.2 packaging\windows\installer.iss
 ```
 
 CI does all of this on every push, including a silent install, a smoke test of the installed app, and an uninstall (`packaging/windows/test_installer.ps1`).
