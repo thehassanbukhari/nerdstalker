@@ -23,28 +23,28 @@ Built this because I wanted a quick way to check in on what my nerd friends were
 
 ## Download
 
-Get the latest build from the [Releases page](https://github.com/thehassanbukhari/nerdstalker/releases). The repository is currently private, so you need to be signed in to GitHub with access to it.
+Get the latest build from the [Releases page](https://github.com/thehassanbukhari/nerdstalker/releases).
 
 ### Windows 10 and 11
 
-Download `NerdStalker-Setup-<version>.exe` and run it. It installs for your user only, no administrator rights needed.
+Download the `NerdStalker-Setup` `.exe` file and run it. It installs for your user only, no administrator rights needed.
 
 - Windows may show "Windows protected your PC" because the installer is not code signed yet. Click **More info**, then **Run anyway**.
 - The app needs the Microsoft WebView2 Runtime. It is already part of Windows 11 and most Windows 10 machines, and the installer installs it for you if it is missing (this step needs an internet connection).
 
 ### Linux (Debian, Ubuntu, Zorin and friends)
 
-Download `nerdstalker_<version>_all.deb`, then:
+Download the `.deb` file, open a terminal in that folder, then:
 
 ```bash
-sudo apt install ./nerdstalker_<version>_all.deb
+sudo apt install ./nerdstalker_*_all.deb
 ```
 
 apt installs the system libraries it needs (GTK and WebKit). The same package is tested in clean containers on Ubuntu 22.04 and 24.04 and Debian 12 and 13, and by hand on Zorin OS 17. Other distributions are not packaged yet, run from source instead.
 
 ### Check your download
 
-Every release includes `SHA256SUMS.txt`. On Linux, run `sha256sum -c SHA256SUMS.txt` in the download folder. On Windows, run `Get-FileHash .\NerdStalker-Setup-<version>.exe` in PowerShell and compare the hash.
+Every release includes `SHA256SUMS.txt`. On Linux, run `sha256sum -c --ignore-missing SHA256SUMS.txt` in the download folder. On Windows, run `Get-FileHash .\NerdStalker-Setup-*.exe` in PowerShell and compare the hash.
 
 ## GitHub token (optional but recommended)
 
@@ -60,7 +60,7 @@ The token is stored in the app's local database on your machine, unencrypted, an
 
 ## Where your data lives
 
-Everything is stored in `.nerdstalker` inside your home folder (on Windows `C:\Users\<you>\.nerdstalker`):
+Everything is stored in `.nerdstalker` inside your home folder (on Windows `%USERPROFILE%\.nerdstalker`):
 
 - `cache.sqlite`: cached profiles, settings and your watchlist
 - `output/`: the generated HTML reports
