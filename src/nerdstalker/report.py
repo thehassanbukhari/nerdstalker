@@ -46,7 +46,7 @@ def fetch_and_store(username, progress_callback=None, cancel_event=None):
         commit_dates = fetch.get_commit_dates(canonical_username, repo["name"])
         collected.append((repo, languages, commit_dates))
 
-    notify("Saving to cache...")
+    notify("Saving...")
     cache.replace_user_data(user, collected)
     return user, repos
 
@@ -59,15 +59,15 @@ def run_report(username, force, progress_callback=None, cancel_event=None):
     if force or cache.is_stale(username, CACHE_MAX_AGE_HOURS):
         user, repos = fetch_and_store(username, progress_callback=progress_callback, cancel_event=cancel_event)
         remaining = fetch.get_rate_limit_remaining()
-        rate_status = f"{remaining} API requests left this hour" if remaining else "Fetched live"
+        rate_status = f"{remaining} GitHub requests left this hour" if remaining else "Fetched live"
     else:
         notify(f"Loading cached data for {username}...")
         _log(f"Using cached data for {username} (less than {CACHE_MAX_AGE_HOURS}h old).")
         user = cache.get_cached_user(username)
         repos = cache.get_cached_repos(username)
-        rate_status = "Loaded from cache, no API requests used"
+        rate_status = "Loaded from saved data"
 
-    notify("Structuring data...")
+    notify("Preparing your report...")
     languages_by_repo = cache.get_languages_by_repo(repos)
     commits_by_repo = cache.get_commits_by_repo(repos)
     lang_totals = aggregate.total_language_bytes(repos, languages_by_repo)
@@ -78,7 +78,7 @@ def run_report(username, force, progress_callback=None, cancel_event=None):
     chart_langs = aggregate.top_n_languages(lang_totals, n=8)
     chart_commits = aggregate.recent_months_only(monthly_commits, months=12)
 
-    notify("Building visualization...")
+    notify("Drawing charts...")
     output_path = render.render_report(user, repos, chart_langs, chart_commits, top_repos, top_commit_repos, rate_status, daily_commits)
     _log(f"Report saved: {output_path}")
     return output_path

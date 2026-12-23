@@ -1,3 +1,4 @@
+import logging
 import math
 import time
 
@@ -50,7 +51,7 @@ def _get(url, params=None):
     _last_response = response
 
     if response.status_code == 404:
-        raise UserNotFoundError(f"Not found: {url}")
+        raise UserNotFoundError("We couldn't find that on GitHub. Check the username and try again.")
 
     if response.status_code == 409:
         raise EmptyRepositoryError(f"Repository is empty: {url}")
@@ -64,7 +65,12 @@ def _get(url, params=None):
             )
 
     if response.status_code != 200:
-        raise GitHubAPIError(f"GitHub API returned {response.status_code} for {url}")
+        logging.getLogger("nerdstalker").warning("GitHub returned %s for %s", response.status_code, url)
+        if response.status_code == 401:
+            raise GitHubAPIError("GitHub rejected your token. Update or remove it in Settings.")
+        if response.status_code >= 500:
+            raise GitHubAPIError("GitHub is having problems right now. Try again in a few minutes.")
+        raise GitHubAPIError("GitHub refused the request. Try again later.")
 
     return response
 

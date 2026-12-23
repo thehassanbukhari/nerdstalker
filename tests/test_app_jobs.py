@@ -16,7 +16,7 @@ def test_unexpected_error_in_report_thread_sets_error_state(monkeypatch):
     api._run_report_thread("alice", False, threading.Event())
     job = api._report_jobs["alice"]
     assert job["status"] == "error"
-    assert "kaboom" in job["error"]
+    assert job["error"] == app.SOMETHING_WRONG
 
 
 def test_unexpected_error_in_check_thread_sets_error_state(monkeypatch):
@@ -28,4 +28,4 @@ def test_unexpected_error_in_check_thread_sets_error_state(monkeypatch):
     api._check_thread("alice")
     job = api._username_checks["alice"]
     assert job["status"] == "error"
-    assert "kaboom" in job["error"]
+    assert job["error"] == app.SOMETHING_WRONG

@@ -21,6 +21,8 @@ from nerdstalker.logs import LOG_PATH, setup_logging, show_fatal_error
 
 log = logging.getLogger("nerdstalker")
 
+SOMETHING_WRONG = "Something went wrong. Details were saved to the Nerd Stalker log file."
+
 
 def humanize_ago(iso_str):
     from datetime import datetime
@@ -213,7 +215,7 @@ class Api:
             self._set_report_job(username, status="error", message=str(e), error=str(e))
         except Exception as e:
             log.exception("Unexpected error in worker thread")
-            msg = f"Unexpected error: {e}"
+            msg = SOMETHING_WRONG
             self._set_report_job(username, status="error", message=msg, error=msg)
 
     def get_report_job(self, username):
@@ -242,8 +244,11 @@ class Api:
             theme = "light" if theme == "light" else "dark"
             self._navigate(Path(path).resolve().as_uri() + f"#theme={theme}")
             return {"success": True}
-        except Exception as e:
+        except NerdStalkerError as e:
             return {"success": False, "error": str(e)}
+        except Exception:
+            log.exception("Request from the page failed")
+            return {"success": False, "error": SOMETHING_WRONG}
 
     def go_home(self):
         self._navigate(f"{self.home_url}#theme={self.get_theme()}")
@@ -312,7 +317,7 @@ class Api:
             self._set_check_job(username, status="error", error=str(e))
         except Exception as e:
             log.exception("Unexpected error in worker thread")
-            self._set_check_job(username, status="error", error=f"Unexpected error: {e}")
+            self._set_check_job(username, status="error", error=SOMETHING_WRONG)
 
     def get_check_job(self, username):
         username = username.strip()
@@ -368,7 +373,7 @@ class Api:
                 self._js_call("onCheckProgress", f"Skipped {username}: {e}")
             except Exception as e:
                 log.exception("Unexpected error in worker thread")
-                self._js_call("onCheckProgress", f"Skipped {username}: unexpected error ({e})")
+                self._js_call("onCheckProgress", f"Skipped {username}: something went wrong")
 
         self._js_call("onCheckDone", f"Checked {checked} account(s).")
 
@@ -409,9 +414,12 @@ class Api:
             )
             return {"success": True, "path": target_path}
         except FileNotFoundError:
-            return {"success": False, "error": "git is not installed or not on PATH."}
+            return {"success": False, "error": "Git isn't installed on this computer. Install it from git-scm.com and try again."}
         except subprocess.CalledProcessError as e:
-            return {"success": False, "error": e.stderr.strip() or "Clone failed."}
+            log.error("Clone failed: %s", e.stderr)
+            if "already exists" in e.stderr:
+                return {"success": False, "error": "A folder with this name already exists there."}
+            return {"success": False, "error": "Couldn't download this repository. Check your internet connection and try again."}
 
     # ---------- Comparison ----------
 
@@ -444,8 +452,11 @@ class Api:
             theme = "light" if theme == "light" else "dark"
             self._navigate(Path(output_path).resolve().as_uri() + f"#theme={theme}")
             return {"success": True}
-        except Exception as e:
+        except NerdStalkerError as e:
             return {"success": False, "error": str(e)}
+        except Exception:
+            log.exception("Request from the page failed")
+            return {"success": False, "error": SOMETHING_WRONG}
 
     # ---------- Token & Onboarding ----------
 
@@ -465,8 +476,11 @@ class Api:
         try:
             status = fetch.get_rate_limit_status()
             return {"success": True, **status}
-        except Exception as e:
+        except NerdStalkerError as e:
             return {"success": False, "error": str(e)}
+        except Exception:
+            log.exception("Request from the page failed")
+            return {"success": False, "error": SOMETHING_WRONG}
 
     def should_show_onboarding(self):
         dismissed = cache.get_setting("onboarding_dismissed") == "true"
