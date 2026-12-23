@@ -246,7 +246,7 @@ class Api:
             return {"success": False, "error": str(e)}
 
     def go_home(self):
-        self._navigate(self.home_url)
+        self._navigate(f"{self.home_url}#theme={self.get_theme()}")
         return {"success": True}
 
     # ---------- Quick Check (also a backend job, keyed by username) ----------
@@ -574,7 +574,7 @@ def main():
     home_url = Path(html_path).as_uri()
 
     window = webview.create_window(
-        "Nerd Stalker", home_url, width=950, height=750, zoomable=False
+        "Nerd Stalker", f"{home_url}#theme={Api(None, home_url).get_theme()}", width=950, height=750, zoomable=False
     )
     api = Api(window, home_url)
     window.expose(
