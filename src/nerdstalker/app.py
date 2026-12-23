@@ -520,7 +520,8 @@ def _smoke_test(window):
 
         check = (
             "Boolean(window.pywebview && window.pywebview.api && "
-            "window.pywebview.api.get_theme && document.getElementById('app-logo'))"
+            "window.pywebview.api.get_theme && document.getElementById('app-logo').naturalWidth > 0 && "
+            "!document.getElementById('all-profiles-body').textContent.includes('Loading'))"
         )
         for _ in range(120):
             try:
