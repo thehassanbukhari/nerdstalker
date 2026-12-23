@@ -1,3 +1,6 @@
+import math
+import time
+
 import requests
 from requests.exceptions import ConnectionError, Timeout
 from .config import API_BASE_URL, GITHUB_TOKEN, USER_AGENT, REQUEST_TIMEOUT_SECONDS, MAX_REPOS_PER_USER
@@ -20,6 +23,21 @@ def _headers():
     return headers
 
 
+def _hourly_limit_message(response):
+    message = "You've reached GitHub's hourly limit."
+    reset = response.headers.get("X-RateLimit-Reset")
+    if reset:
+        minutes = max(1, math.ceil((int(reset) - time.time()) / 60))
+        clock = time.strftime("%I:%M %p", time.localtime(int(reset))).lstrip("0")
+        unit = "minute" if minutes == 1 else "minutes"
+        message += f" Try again at {clock} (in about {minutes} {unit})"
+    else:
+        message += " Try again in an hour"
+    if "Authorization" not in _headers():
+        message += ", or add a GitHub token in Settings for a much higher limit"
+    return message + "."
+
+
 def _get(url, params=None):
     global _last_response
     try:
@@ -37,10 +55,13 @@ def _get(url, params=None):
     if response.status_code == 409:
         raise EmptyRepositoryError(f"Repository is empty: {url}")
 
-    if response.status_code == 403 and response.headers.get("X-RateLimit-Remaining") == "0":
-        raise RateLimitError(
-            "GitHub rate limit hit. Set GITHUB_TOKEN env var for a higher limit, or wait an hour."
-        )
+    if response.status_code in (403, 429):
+        if response.headers.get("X-RateLimit-Remaining") == "0":
+            raise RateLimitError(_hourly_limit_message(response))
+        if response.status_code == 429 or "Retry-After" in response.headers:
+            raise RateLimitError(
+                "GitHub is asking us to slow down. Wait a few minutes and try again."
+            )
 
     if response.status_code != 200:
         raise GitHubAPIError(f"GitHub API returned {response.status_code} for {url}")
